@@ -81,6 +81,12 @@ APPROVE_RAISE = _a(
     "true: you approve a raise of an autonomy level the version makes",
     required=False,
 )
+ACCEPT_DEMAND = _a(
+    "accept_demand",
+    "boolean",
+    "true: the estimated demand was shown and is accepted",
+    required=False,
+)
 
 ACTS: Mapping[str, ActSpec] = {
     spec.name: spec
@@ -108,15 +114,7 @@ ACTS: Mapping[str, ActSpec] = {
         ActSpec(
             "commission_plan",
             "Commission the current version of a plan draft: what it plans starts.",
-            (
-                DRAFT,
-                _a(
-                    "accept_demand",
-                    "boolean",
-                    "true: the estimated demand was shown and is accepted",
-                    required=False,
-                ),
-            ),
+            (DRAFT, ACCEPT_DEMAND),
             read_back_on_agent=True,
         ),
         ActSpec(
@@ -178,8 +176,13 @@ ACTS: Mapping[str, ActSpec] = {
         ),
         ActSpec(
             "start_process",
-            "Start a process's active version with its inputs.",
-            (PROCESS, _a("inputs", "object", "the process's inputs, by name", required=False)),
+            "Start a process's active version with its inputs. A run that needs much of what "
+            "remains of a limit starts only with its estimated demand accepted.",
+            (
+                PROCESS,
+                _a("inputs", "object", "the process's inputs, by name", required=False),
+                ACCEPT_DEMAND,
+            ),
         ),
     )
 }

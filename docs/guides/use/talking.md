@@ -19,6 +19,10 @@ the other. Nobody else sees it.
    draft for “answer supplier invoices”".
 3. You say **yes** or **no**. Only a yes does it. Taktus then says what came of it, with links.
 
+A start that needs much of what remains of a limit is first answered with its estimated
+demand: the estimate and the share of which limit it reaches. Say that you accept it; Taktus
+then reads the start back with that demand, and your yes starts it.
+
 Each answer is formed by a run of its own, with its own budget, and shows in the ledger. The
 conversation answers only where the people who run Taktus switched it on
 (`TAKTUS_CONVERSATION_PROCESS`); otherwise the page says so.
@@ -97,5 +101,7 @@ right; ask the people who administer Taktus.
 | `confirm_act` | the right of the act it confirms |
 
 `commission_plan`, `commission_proposal` and `rollback_process` do nothing at first: they come
-back read back, and only `confirm_act` does them. A decision answer counts only after
+back read back, and only `confirm_act` does them. A `start_process` or `commission_plan` whose
+run needs much of what remains of a limit is refused with its estimated demand; called again
+with `accept_demand` true, it goes ahead. A decision answer counts only after
 `confirm_decision`. Every call is in the ledger with you as its actor.

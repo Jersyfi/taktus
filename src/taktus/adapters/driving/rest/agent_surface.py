@@ -42,7 +42,12 @@ from starlette.types import Receive, Scope, Send
 
 from taktus.adapters.driving.rest.problems import problem
 from taktus.adapters.driving.rest.views import decision_view
-from taktus.adapters.driving.rest.wiring import BuildRefused, RestServices, StartRefused
+from taktus.adapters.driving.rest.wiring import (
+    ASK_AGAIN,
+    BuildRefused,
+    RestServices,
+    StartRefused,
+)
 from taktus.components.command.domain.model.conversation import ACTS
 from taktus.components.command.domain.service.guided import Mode
 from taktus.components.decision.application.query import Addressed
@@ -55,7 +60,7 @@ from taktus.components.identity.domain.model import Right
 from taktus.components.reporting.domain.model import Reader, RunRef
 from taktus.components.reporting.domain.service import visibility
 from taktus.components.run.application.service import HandBack, SteerStep, TakeOver
-from taktus.components.run.domain.model import RunError
+from taktus.components.run.domain.model import DemandToAccept, RunError
 from taktus.ports.identity import Resolution
 
 log = structlog.get_logger("taktusd")
@@ -71,7 +76,12 @@ NEEDS_KEY = "an agent key is needed: Authorization: Bearer <agent key> (ADR-0131
 
 
 class Refused(Exception):
-    """The call is declined; the message says why, and nothing changed."""
+    """The call is declined; the message says why, and nothing changed. `shown` is what the
+    answer carries beside the message: a start's estimated demand, for one."""
+
+    def __init__(self, message: str, **shown: Any) -> None:
+        super().__init__(message)
+        self.shown = shown
 
 
 @dataclass(frozen=True)
@@ -153,10 +163,18 @@ async def _start_process(call: Call) -> Json:
     inputs = call.arguments.get("inputs") or {}
     if not isinstance(inputs, Mapping):
         raise Refused("`inputs` is an object of the process's inputs by name")
+    accept_demand = call.arguments.get("accept_demand", False)
+    if not isinstance(accept_demand, bool):
+        raise Refused("`accept_demand` is true or false")
     try:
-        run = await call.services.agent.start(call.who, call.text("process"), inputs)
+        run = await call.services.agent.start(
+            call.who, call.text("process"), inputs, accept_demand=accept_demand
+        )
     except StartRefused as error:
         raise Refused(str(error)) from error
+    except DemandToAccept as error:
+        # The demand is shown before the run starts; accepting it starts the run (ADR-0299 §1).
+        raise Refused(f"{error}; {ASK_AGAIN}", demand=error.shown) from error
     return {"run_id": run.id, "process_version": run.process_version, "state": run.state}
 
 
@@ -473,8 +491,20 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "start_process",
         "Start a process's active version with its inputs. The run acts as you; a runner "
-        "executes it, and get_run shows where it got to.",
-        _object({"process": TEXT, "inputs": {"type": "object"}}, ("process",)),
+        "executes it, and get_run shows where it got to. A run that needs much of what remains "
+        "of a limit is refused with its estimated demand, and starts once called again with "
+        "accept_demand true.",
+        _object(
+            {
+                "process": TEXT,
+                "inputs": {"type": "object"},
+                "accept_demand": {
+                    "type": "boolean",
+                    "description": "true: the estimated demand was shown and is accepted",
+                },
+            },
+            ("process",),
+        ),
         _start_process,
         Right.START,
     ),
@@ -616,7 +646,10 @@ def server_for(services: RestServices, who: Resolution, rights: frozenset[Right]
                 )
             answer = await tool.act(Call(services, who, arguments, rights))
         except Refused as refused:
-            outcome, result = REFUSED, _result({"refused": str(refused)}, error=True)
+            outcome, result = (
+                REFUSED,
+                _result({"refused": str(refused), **refused.shown}, error=True),
+            )
         except Exception as error:
             log.error("an MCP tool call failed", tool=name, error=type(error).__name__)
             outcome, result = FAILED, _result({"failed": "the call failed"}, error=True)

@@ -368,6 +368,10 @@ class BuildRefused(Exception):
     """An act of building was not done; the message says why, and nothing changed (ADR-0324)."""
 
 
+ASK_AGAIN = "seen the demand, ask again with accept_demand true"
+"""What follows a demand an act or a tool was refused with: how it is accepted (ADR-0299 §1)."""
+
+
 class Building(Protocol):
     """The acts of building done for a person — plan, change, proposal, rollback, start — and
     an act read back until the person's yes (ADR-0324, ADR-0325): the composition root's,

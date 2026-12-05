@@ -102,6 +102,20 @@ configuration.
   `FigureReads` the incidents. `reporting/domain/service/views.py`: the default views.
 - `tests/components/run/test_run_demand.py`, `tests/adapters/rest/test_limit_figures.py`.
 
+## Amendment — the act `start_process` carries the acceptance (2026-12-05)
+
+§1 named a person's agent among the starts that take `accept_demand`. The act `start_process`
+of ADR-0324, which Taktus's conversation and a person's agent both use, did not declare it
+(DEC-0246). It now does, as `commission_plan` does.
+
+- **Over MCP**, `start_process` without `accept_demand` is refused with the demand, as the
+  catalogue's start is. The answer carries the same sentence and the demand as `demand`. The
+  call is recorded as `refused`. Called again with `accept_demand` true, the run starts.
+- **In Taktus's conversation**, an act `start_process` that needs much and does not carry the
+  acceptance is not kept: Taktus answers with the demand instead of a read-back. An act that
+  carries it reads back the demand it accepts, and the person's yes to that reading is the
+  acceptance. The acceptance is never assumed from a yes to a reading that did not state it.
+
 ## Where this promise ends
 
 - **Only where a person commissions here.** The demand is shown where a person starts or
