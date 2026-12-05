@@ -27,8 +27,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from taktus.adapters.driving.rest.wiring import (
-    ASK_AGAIN,
     BuildRefused,
+    DemandRefused,
     PlanActs,
     ProposalActs,
     StartRefused,
@@ -176,11 +176,11 @@ class BuildActs:
         except StartRefused:
             shown = None
         if shown is None:
-            return " You accept its estimated demand." if accepted else ""
+            return ""  # nothing to state, so nothing is said to be accepted
         if accepted:
             return f" You accept its estimated demand: {demand_in_words(shown)}."
         if shown["much"]:
-            raise BuildRefused(f"{DemandToAccept(shown)}; {ASK_AGAIN}")
+            raise DemandRefused(DemandToAccept(shown))
         return ""
 
     async def propose(
@@ -213,13 +213,15 @@ class BuildActs:
                 who, waiting.act, waiting.arguments, channel=waiting.channel
             )
         except BuildRefused as refused:
+            # A demand refused at the yes is settled as every refused act is: not done, with
+            # the demand named; to an agent, with the argument that accepts it.
+            said = (
+                refused.for_agent
+                if isinstance(refused, DemandRefused) and waiting.channel == AGENT
+                else str(refused)
+            )
             return await self._conversations.settle(
-                who.tenant,
-                who.identity,
-                act_id,
-                ActState.FAILED,
-                f"Not done: {refused}",
-                say=say,
+                who.tenant, who.identity, act_id, ActState.FAILED, f"Not done: {said}", say=say
             )
         return await self._conversations.settle(
             who.tenant, who.identity, act_id, ActState.DONE, outcome, links, say=say
@@ -242,7 +244,7 @@ class BuildActs:
         try:
             return await self._do(who, act, given, channel)
         except DemandToAccept as error:
-            raise BuildRefused(f"{error}; {ASK_AGAIN}") from error
+            raise DemandRefused(error) from error
         except (PlanningError, ProposalError, StartRefused, ValueError, ValidationError) as error:
             raise BuildRefused(str(error)) from error
         except InvalidProcess as error:

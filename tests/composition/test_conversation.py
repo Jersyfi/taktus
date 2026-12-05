@@ -330,7 +330,8 @@ async def test_a_start_that_needs_much_states_its_demand_and_starts_only_once_ac
     _, refused = await world.turn("run daily", answer("Shall I start it?", proposed))
     assert refused["acts"] == [], "a start that needs much is not kept without the acceptance"
     said = refused["turns"][-1]["text"]
-    assert "ops_month (ops)" in said and "accept_demand" in said, said
+    assert "ops_month (ops)" in said and "say that you accept it" in said, said
+    assert "accept_demand" not in said, "a person is told in their words, not an argument's"
 
     accepted = {"name": "start_process", "arguments": {"process": "daily", "accept_demand": True}}
     _, waiting = await world.turn("yes, accept it", answer("Shall I start it?", accepted))
@@ -345,6 +346,52 @@ async def test_a_start_that_needs_much_states_its_demand_and_starts_only_once_ac
     async with world.persistence.transaction(TENANT):
         started = [r for r in await world.runs.list(TENANT) if r.process_version == "daily@1"]
     assert [r.id for r in started] == [done.links["run"]] and started[0].identity == WHO
+
+
+async def test_an_accepted_start_states_the_amount_it_accepts_or_accepts_nothing() -> None:
+    """An acceptance read back always names what it accepts: a small start's estimate is stated,
+    and where no demand can be estimated no acceptance is said at all (DEC-0246)."""
+    world = await World().setup()
+    who = await world.who()
+    accepted = {"process": "daily", "accept_demand": True}
+
+    small = await world.building.read_back(who, "start_process", accepted)
+    assert small.startswith(
+        "Start daily. You accept its estimated demand: the run is estimated at "
+    )
+    assert "what remains" not in small, "a demand that reaches no limit names none"
+
+    async def nothing(*args: Any) -> None:
+        return None
+
+    world.agent.demand = nothing  # type: ignore[method-assign]
+    assert await world.building.read_back(who, "start_process", accepted) == "Start daily."
+
+
+async def test_a_start_that_grew_much_by_the_yes_is_not_done_and_names_its_demand() -> None:
+    """A start read back as small that needs much at the yes starts nothing. It is settled as
+    every refused act is, not done with the demand named (ADR-0299, DEC-0246)."""
+    world = await World().setup()
+    estimated = world.engine.demand
+
+    async def demand(tenant: str, **given: Any) -> dict[str, Any]:
+        shown = await estimated(tenant, **given)
+        return MUCH if given["process_version"] == "daily@1" and needs["much"] else shown
+
+    needs = {"much": False}
+    world.engine.demand = demand  # type: ignore[method-assign]
+    proposed = {"name": "start_process", "arguments": {"process": "daily"}}
+    _, waiting = await world.turn("run daily", answer("Shall I start it?", proposed))
+    (act,) = waiting["acts"]
+    assert act["read_back"] == "Start daily."
+
+    needs["much"] = True
+    settled = await world.talking.confirm(await world.who(), act["id"], True)
+    assert settled.state is ActState.FAILED, settled
+    assert settled.outcome.startswith("Not done: the run is estimated at "), settled.outcome
+    assert "ops_month (ops)" in settled.outcome and "say that you accept it" in settled.outcome
+    async with world.persistence.transaction(TENANT):
+        assert [r for r in await world.runs.list(TENANT) if r.process_version == "daily@1"] == []
 
 
 async def test_the_model_produces_no_exact_value() -> None:

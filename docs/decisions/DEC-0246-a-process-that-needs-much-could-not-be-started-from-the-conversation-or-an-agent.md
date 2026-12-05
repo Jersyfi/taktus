@@ -44,6 +44,6 @@ Nothing to answer. To object: "Reopen DEC-0246" in an issue.
 **Corrected:** 2026-12-05
 **What was wrong:** `start_process` took no `accept_demand`, in the conversation and over MCP; over MCP a start that needed much was recorded as failed.
 **Why it was wrong:** the demand of ADR-0299 reached the catalogue's HTTP start and the plan dialogue; the act list of ADR-0324 was written after it and declared the argument only for `commission_plan`.
-**What it now says:** `start_process` takes `accept_demand`. Without it, a start that needs much is refused with its demand, in the words of the HTTP start: the estimate, its basis, and the share of what remains of which limit. With it, the conversation's read-back states that demand, and the person's yes starts the run. The MCP tool answers with the demand and records the call as refused.
+**What it now says:** `start_process` takes `accept_demand`. Without it, a start that needs much is refused with its demand, in the words of the HTTP start: the estimate, its basis, and the share of what remains of which limit. The conversation tells the person to say that they accept it; the MCP tool answers with the demand and the argument, and records the call as refused. With the acceptance, the conversation's read-back states that demand, and the person's yes starts the run.
 **What changed in substance:** a large process can be started from the conversation and by a person's own agent; the acceptance is never assumed.
 **Recorded in:** the pull request "a large process starts from the conversation"

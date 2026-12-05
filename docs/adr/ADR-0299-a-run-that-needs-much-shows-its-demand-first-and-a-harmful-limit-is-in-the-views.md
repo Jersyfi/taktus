@@ -112,9 +112,11 @@ of ADR-0324, which Taktus's conversation and a person's agent both use, did not 
   catalogue's start is. The answer carries the same sentence and the demand as `demand`. The
   call is recorded as `refused`. Called again with `accept_demand` true, the run starts.
 - **In Taktus's conversation**, an act `start_process` that needs much and does not carry the
-  acceptance is not kept: Taktus answers with the demand instead of a read-back. An act that
-  carries it reads back the demand it accepts, and the person's yes to that reading is the
-  acceptance. The acceptance is never assumed from a yes to a reading that did not state it.
+  acceptance is not kept: Taktus answers with the demand instead of a read-back, and tells the
+  person to say that they accept it. An act that carries it reads back the demand it accepts,
+  and the person's yes to that reading is the acceptance. Where no demand can be estimated, the
+  read-back says no acceptance. The acceptance is never assumed from a yes to a reading that did
+  not state it.
 
 ## Where this promise ends
 
@@ -122,7 +124,13 @@ of ADR-0324, which Taktus's conversation and a person's agent both use, did not 
   commissions a run: the command line, the catalogue, the plan dialogue and the conversation. A
   start that names no person — a trigger, a deadline, a reaction, a trial — starts as before.
 - **A yes in the conversation accepts what it read.** Where the run did not need much when it was
-  read and does when it is confirmed, the start is refused and read again with its demand.
+  read and does when it is confirmed, the start is refused with its demand. The conversation
+  records that act as `failed`, with "Not done:" and the demand, as it records every act refused
+  at the yes; it is not proposed again by itself.
+- **An acceptance holds the demand as it was read back.** The demand is estimated once, when
+  the act is read back. At the yes the start does not estimate it again, so a demand that grew
+  in between is accepted as it was read. The engine's admission still holds every limit at
+  each step (ADR-0298): an accepted demand never lets a run cross one.
 - **Much is measured against unit limits.** The share is taken of what remains of the unit limits
   on the run's path. A run's own budget, the department's quota (ADR-0166) and the tenant's
   monthly budget (ADR-0260) are shown nowhere in this estimate, and a tenant without unit limits

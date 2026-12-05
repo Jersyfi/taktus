@@ -45,6 +45,7 @@ from taktus.adapters.driving.rest.views import decision_view
 from taktus.adapters.driving.rest.wiring import (
     ASK_AGAIN,
     BuildRefused,
+    DemandRefused,
     RestServices,
     StartRefused,
 )
@@ -367,6 +368,8 @@ def _building(name: str) -> Act:
                     "takes_effect": "only once confirm_act confirms this reading",
                 }
             done, links = await call.services.building.do(call.who, name, arguments)
+        except DemandRefused as error:
+            raise Refused(error.for_agent, demand=error.shown) from error
         except BuildRefused as error:
             raise Refused(str(error)) from error
         return {"done": done, **links}

@@ -98,6 +98,10 @@ async def test_an_agent_start_that_needs_much_is_refused_with_its_demand_and_sta
         assert await given.runs.list(TENANT) == [], "nothing starts before the demand is accepted"
     assert await entries(given) == [("agent.start_process", "refused", "idn_ada")]
 
+    unclear = await call(http, base, key, "start_process", **asked, accept_demand="yes")
+    assert unclear["error"] and "accept_demand" in unclear["refused"], unclear
+    assert "demand" not in unclear, "an acceptance that is not true or false accepts nothing"
+
     started = await call(http, base, key, "start_process", **asked, accept_demand=True)
     assert not started["error"], started
     async with given.persistence.transaction(TENANT):
