@@ -482,10 +482,13 @@ role it would tie the core to a model stack and the removal test would be lost.
   `/reject`. It hands the run engine `AnswerStep` through the port `StepAnswers` of
   `adapters/driving/rest/wiring.py`; the daemon's `Wired` gives the engine. Whom a wait is
   addressed to is one rule, `components/run/domain/service/answering.py`, which the gate, the
-  run's waits and the start page's waits all read. The answer is `ConfirmSteps` with a job, so
-  a runner continues the run. The three answers stand in the inventory of acts
-  (`adapters/driving/inventory.py`, `composition/administration.py`) beside the command line's
-  `submit --resume`. No MCP tool answers a step.
+  run's waits and the start page's waits all read; the start page reads one page of the newest
+  runs that wait for a person. The answer is `ConfirmSteps` with a job, so a runner continues the
+  run; its first write checks, under the claim `run.answer:<run>` of the port `Claims`, that the
+  step still waits as it was read, so of two answers at once one lands. The answers are a
+  person's own, not administrative acts (ADR-0279): `tests/adapters/rest/test_answering.py` holds
+  each to its command-line flag, its operation and its mark on the run page. No MCP tool answers
+  a step.
 - **A worker that connects outbound** is hosted by the `api` role
   (`adapters/driving/rest/relay.py`, ADR-0156) at `<prefix>/workers/<name>/relay`, admitted by
   its connect key. Its requests in flight live in the relay every instance shares

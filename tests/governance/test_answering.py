@@ -10,6 +10,7 @@ same answer repeated changes nothing and says so. What `ConfirmSteps` itself doe
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -156,3 +157,62 @@ async def test_a_rehearsal_asks_nobody_so_nothing_of_it_is_answered() -> None:
     assert answering.waiting_for(run, PERSON, ()) == ()
     with pytest.raises(NotAwaiting):
         await answer(w, run, "prep")
+
+
+# --- two answers at once (ADR-0039 as amended) ---------------------------------------------------
+
+
+def interleaved(w: World) -> None:
+    """Every write of an object yields to the other task: both answers read the run waiting
+    before either writes, as two requests on two api instances would."""
+    put = w.objects.put
+
+    async def yielding(data: bytes) -> str:
+        await asyncio.sleep(0)
+        return await put(data)
+
+    w.objects.put = yielding  # type: ignore[method-assign]
+
+
+async def test_a_confirmation_and_a_rejection_at_once_land_one_and_refuse_the_other() -> None:
+    w = World(rule("prep"), level=2)
+    run = await w.start()
+    interleaved(w)
+    confirmed, rejected = await asyncio.gather(
+        answer(w, run, "prep", "confirm"),
+        answer(w, run, "prep", "reject"),
+        return_exceptions=True,
+    )
+    assert isinstance(confirmed, Answered) and not confirmed.already
+    assert isinstance(rejected, NotAwaiting), rejected
+    kinds = await w.kinds(run)
+    assert [k for k in kinds if k.startswith(("step.confirmed", "step.declined"))] == [
+        "step.confirmed:prep"
+    ]
+    assert len([k for k in kinds if k.startswith("proposal.decided")]) == 1
+    stored = await w.engine.answer(
+        AnswerStep(
+            run_id=run.id,
+            step_id="prep",
+            answer="confirm",
+            actor=PERSON,
+            roles=frozenset(),
+            tenant=TENANT,
+        )
+    )
+    assert stored.already and stored.run.state is not RunState.HALTED
+    assert await jobs(w) == [run.id], "one job, for the one answer that landed"
+
+
+async def test_two_confirmations_at_once_record_one_and_say_so_to_the_other() -> None:
+    w = World(rule("prep"), level=2)
+    run = await w.start()
+    interleaved(w)
+    first, second = await asyncio.gather(
+        answer(w, run, "prep", "confirm"), answer(w, run, "prep", "confirm")
+    )
+    assert sorted([first.already, second.already]) == [False, True]
+    kinds = await w.kinds(run)
+    assert len([k for k in kinds if k.startswith("step.confirmed")]) == 1
+    assert len([k for k in kinds if k.startswith("proposal.decided")]) == 1
+    assert await jobs(w) == [run.id]

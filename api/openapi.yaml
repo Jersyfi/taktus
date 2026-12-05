@@ -1147,8 +1147,9 @@ paths:
         alerts, and the steps of runs that wait for your answer — the most urgent first, then the newest,
         each with its kind, a one-line title, the route in the web app and since when. `marks`: what the
         navigation marks — the decision requests, the needs, the levels and corrections, the findings
-        in review, and `GET /operation`''s summary. Read from counts, the open records, the runs that
-        wait for a person and the last day of the ledger, never from every run. `ETag` with `If-None-Match`
+        in review, `GET /operation`''s summary, and the steps that wait for your answer (`more`: more
+        runs wait for a person than the page of the newest 25 that was read). Read from counts, the open
+        records, that page and the last day of the ledger, never from every run. `ETag` with `If-None-Match`
         answers `304` when nothing changed (ADR-0318).'
       operationId: today_levels_today_get
       parameters:

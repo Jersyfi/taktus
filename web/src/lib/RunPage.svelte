@@ -46,6 +46,7 @@
 	let waits: WaitingStep[] = $state([]);
 	let said: Record<string, Said> = $state({});
 	let answering: string | null = $state(null);
+	let unread = $state(false);
 
 	let {
 		runId,
@@ -108,9 +109,11 @@
 	// What waits for this reader: read again whenever the run level changed.
 	async function rereadWaits() {
 		const found = await readWaits(base(), runId);
-		if (found.ok) waits = found.body.steps;
-		else if (found.problem.status === 401) signedIn = false;
-		else waits = [];
+		if (found.ok) {
+			waits = found.body.steps;
+			unread = false;
+		} else if (found.problem.status === 401) signedIn = false;
+		else unread = true; // the last list stays, and the page says the read failed
 	}
 
 	async function answer(step: string, given: StepAnswer) {
@@ -166,7 +169,7 @@
 	{@const shown = level}
 	<RunView level={shown} motionAllowed={motion.allowed}>
 		{#snippet acts()}
-			<AnswerPanel steps={waits} {said} busy={answering} onAnswer={answer} />
+			<AnswerPanel steps={waits} {said} busy={answering} {unread} onAnswer={answer} onReread={() => void rereadWaits()} />
 			<TakeoverPanel level={shown} {asked} {states} {message} {busy} {now} onTakeOver={takeOver} onHandBack={giveBack} />
 			<SteeringPanel level={shown} said={steered} {busy} onSend={steer} />
 			<TracePanel level={shown} base={base()} {named} motionAllowed={motion.allowed} onRefused={() => (signedIn = false)} />

@@ -64,10 +64,11 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         "the steps of runs that wait for your answer — the most urgent first, then the "
         "newest, each with its kind, a one-line title, the route in the web app and since "
         "when. `marks`: what the navigation marks — the decision requests, the needs, the "
-        "levels and corrections, the findings in review, and `GET /operation`'s summary. Read "
-        "from counts, the open records, the runs that wait for a person and the last day of "
-        "the ledger, never from every run. `ETag` with `If-None-Match` answers `304` when "
-        "nothing changed (ADR-0318).",
+        "levels and corrections, the findings in review, `GET /operation`'s summary, and the "
+        "steps that wait for your answer (`more`: more runs wait for a person than the page "
+        "of the newest 25 that was read). Read from counts, the open records, that page and "
+        "the last day of the ledger, never from every run. `ETag` with `If-None-Match` "
+        "answers `304` when nothing changed (ADR-0318).",
         responses={
             200: {"description": "The start page."},
             304: {"description": "Nothing changed since the `ETag` named."},
@@ -166,7 +167,7 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
         for a in in_effect
     ]
     found += failures
-    steps = await _steps(services, reader)
+    steps, more_steps = await _steps(services, reader)
     found += steps
     counted = await _counted(services, reader)
     running_now = sum(area.working for area in overview.areas)
@@ -197,6 +198,7 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
             },
             "findings": await _findings(services, reader, owner),
             "operation": operation,
+            "steps": {"waiting": len(steps), "more": more_steps},
         },
     }
 
@@ -225,13 +227,24 @@ ASKED: dict[answering.Answer, str] = {
 """How a step's title starts, by the first answer it takes: to confirm, or to perform."""
 
 
-async def _steps(services: RestServices, reader: Reader) -> list[Waiting]:
+STEPS_READ = 25
+"""How many of the newest runs that wait for a person the start page reads for the steps that
+wait for the reader. A full page says there may be more; `#/runs?state=waiting_human` lists
+every one, and each run's page answers its steps."""
+
+
+async def _steps(services: RestServices, reader: Reader) -> tuple[list[Waiting], bool]:
     """Each step a run waits for that is addressed to the reader, by the rule the answer's gate
-    uses (ADR-0039 as amended). Read from the runs that wait for a person, never from every run;
-    a run the reader may not see is left out."""
+    uses (ADR-0039 as amended), and whether more runs wait than were read. Read from one page of
+    the newest runs that wait for a person, filtered where they are stored (ADR-0319), never
+    from every run; a run the reader may not see is left out."""
     async with services.work.transaction(reader.tenant):
         waiting: list[Run] = list(
-            await services.runs.having(reader.tenant, "state", RunState.WAITING_HUMAN.value)
+            await services.runs.newest(
+                reader.tenant,
+                limit=STEPS_READ,
+                where={"state": [RunState.WAITING_HUMAN.value]},
+            )
         )
     found: list[Waiting] = []
     for run in waiting:
@@ -240,19 +253,18 @@ async def _steps(services: RestServices, reader: Reader) -> list[Waiting]:
             continue
         for step in answering.waiting_for(run, reader.identity, reader.roles):
             first = answering.answers(step)[0]
-            rehearsal = "Rehearsal: " if run.rehearsal else ""
             found.append(
                 Waiting(
                     kind=WaitKind.STEP,
                     title=one_line(
-                        f"{rehearsal}{ASKED.get(first, 'Answer')} step {step.step_id} of run "
+                        f"{ASKED.get(first, 'Answer')} step {step.step_id} of run "
                         f"{run.id} ({run.process_version})"
                     ),
                     link=f"#/runs/{run.id}/steps/{step.step_id}",
                     since=step.block.since if step.block is not None else run.updated_at,
                 )
             )
-    return found
+    return found, len(waiting) >= STEPS_READ
 
 
 async def _failures(services: RestServices, reader: Reader) -> list[Waiting]:

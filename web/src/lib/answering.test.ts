@@ -5,8 +5,8 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import AnswerPanel from './AnswerPanel.svelte';
-import { answerStep, asked, readWaits, saidOf, type Answered, type WaitingStep } from './answering';
-import { fromSurface, KIND_WORD } from './todayData';
+import { answerStep, asked, readWaits, rejectionReadBack, saidOf, type Answered, type WaitingStep } from './answering';
+import { fromSurface, KIND_WORD, stepsLine } from './todayData';
 import type { OverviewLevel } from './types';
 
 const CONFIRM: WaitingStep = {
@@ -118,5 +118,35 @@ describe('a step that waits for the reader is listed among what waits', () => {
 			{ kind: 'step', title: 'Confirm step check of run run_1 (p@1)', link: '#/runs/run_1/steps/check', since: '2026-12-05T10:00:00Z', urgent: false }
 		]);
 		expect(KIND_WORD.step).toBe('Step to answer');
+	});
+});
+
+describe('a rejection says the run halts, and the controls name their step', () => {
+	it('reads back that the run halts and that resuming it needs the command line for now', () => {
+		const said = rejectionReadBack('check');
+		expect(said).toContain('the whole run halts');
+		expect(said).toContain('command line');
+	});
+
+	it('names the step in every control’s accessible name', () => {
+		const html = render(AnswerPanel, { props: { steps: [CONFIRM, PERFORM], onAnswer: nothing } }).body;
+		expect(html).toContain('aria-label="Confirm check"');
+		expect(html).toContain('aria-label="I did approve"');
+		expect(html).toContain('aria-label="Reject check…"');
+		expect(html).toContain('aria-describedby="asked-check"');
+	});
+
+	it('keeps the last controls when the read of what waits failed, and says so with a retry', () => {
+		const html = render(AnswerPanel, { props: { steps: [CONFIRM], unread: true, onAnswer: nothing } }).body;
+		expect(html).toContain('data-said="unread"');
+		expect(html).toContain('data-act="step.confirm"');
+		expect(html).toContain('Try again');
+	});
+
+	it('gives Waits a line for the steps with their count and a way to every waiting run', () => {
+		expect(stepsLine({ waiting: 2, more: false })).toMatchObject({ href: '#/runs?state=waiting_human' });
+		expect(stepsLine({ waiting: 2, more: false })?.text).toContain('2 wait for you');
+		expect(stepsLine({ waiting: 25, more: true })?.text).toContain('at least 25');
+		expect(stepsLine(undefined)).toBeNull();
 	});
 });

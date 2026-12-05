@@ -9,10 +9,15 @@ nobody else. The engine's own rule is held by `tests/governance/test_answering.p
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
+import typer
+import yaml
 
+from taktus.adapters.driving.cli.main import app
 from taktus.components.identity.domain.model import Right
 from taktus.components.run.application.service import StartRun
 from taktus.components.run.domain.model import Run
@@ -236,3 +241,32 @@ async def test_today_lists_the_step_for_the_person_it_waits_for_and_for_nobody_e
     await http.post(f"{base}/runs/{run.id}/steps/check/confirm", headers=bearer(ada))
     after = (await http.get(f"{base}/levels/today", headers=bearer(ada))).json()
     assert after["counts"]["waiting_for_you"] == 0
+
+
+# --- both ways in: the command line and the web app ---------------------------------------------
+
+ROOT = Path(__file__).resolve().parents[3]
+OPENAPI = yaml.safe_load((ROOT / "api" / "openapi.yaml").read_text(encoding="utf-8"))
+WEB = ROOT / "web" / "src" / "lib"
+CLI: Any = typer.main.get_command(app)
+
+BOTH_WAYS = (
+    ("confirm", "submit", "--approve", "step.confirm"),
+    ("performed", "submit", "--performed", "step.performed"),
+    ("reject", "run", "--reject", "step.reject"),
+)
+"""Each answer: the operation's last segment, the command and its flag, the web app's mark."""
+
+
+@pytest.mark.parametrize(("answer", "command", "flag", "act"), BOTH_WAYS)
+def test_each_answer_is_on_the_command_line_on_the_surface_and_on_the_run_page(
+    answer: str, command: str, flag: str, act: str
+) -> None:
+    """A person answers a waiting step on the command line or in the web app, the same answer
+    either way (ADR-0039 as amended). These are a person's own answers, not administrative acts
+    (ADR-0279), so they are held here and not in the inventory of acts."""
+    flags = {o for p in CLI.commands[command].params for o in getattr(p, "opts", ())}
+    assert {flag, "--resume"} <= flags, f"taktusctl {command} {flag}"
+    assert "post" in OPENAPI["paths"][f"/runs/{{run_id}}/steps/{{step_id}}/{answer}"]
+    assert f'data-act="{act}"' in (WEB / "AnswerPanel.svelte").read_text(encoding="utf-8")
+    assert "<AnswerPanel" in (WEB / "RunPage.svelte").read_text(encoding="utf-8")

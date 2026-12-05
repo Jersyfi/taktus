@@ -61,7 +61,8 @@ export const LABEL: Record<StepAnswer, string> = {
 	reject: 'Reject'
 };
 
-/** The act each control is marked with, for the inventory of acts in both ways in (UC-10.2). */
+/** The act each control is marked with; `tests/adapters/rest/test_answering.py` finds each
+ * beside its command-line flag and its operation. */
 export const ACT: Record<StepAnswer, string> = {
 	confirm: 'step.confirm',
 	performed: 'step.performed',
@@ -75,10 +76,17 @@ export function asked(step: WaitingStep): string {
 	return `Taktus does not execute ${step.step_id}: you perform it and say so here. ${whom}`;
 }
 
-/** What a rejection does, read back before it is sent (ADR-0008). */
+/** What a rejection does, read back before it is sent (ADR-0008). The web app cannot resume a
+ * halted run yet; the read-back says so before the person rejects (ADR-0039 as amended). */
 export function rejectionReadBack(step: string): string {
-	return `Nothing of ${step} runs, and the run halts until a person resumes it. Resuming proposes ${step} again.`;
+	return (
+		`Nothing of ${step} runs, and the whole run halts. The web app cannot resume a halted run yet: ` +
+		`resuming it needs the command line for now (taktusctl run --resume <run>), and proposes ${step} again.`
+	);
 }
+
+/** What the page says when the list of what waits for the reader could not be read. */
+export const WAITS_UNREAD = 'What waits for you on this run could not be read. The controls shown are from the last read.';
 
 /** Where an answer stands at its control. */
 export type Said =

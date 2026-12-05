@@ -132,6 +132,13 @@ The answer is recorded with the person as actor, as before, and the run is hande
 with a job. The request therefore returns at once. The same answer repeated changes nothing and
 says so. No MCP tool answers a step, so a person's own AI client cannot answer one.
 
+Two answers to the same step at once land one and refuse the other. The answer's first write
+holds a claim on the run's answers and reads the run again inside its transaction. It writes
+nothing unless every answered step still waits in the block it was read in. The wait's record,
+the answer, the decision on its proposal and the runner's job land in that one transaction. The
+answer that loses is told the step was answered so already, or is refused. The command line's
+answer goes through the same check.
+
 This makes one sentence of *Where this promise ends* false for these surfaces: "Who may confirm a
 step or approve a raise is not checked: any identity the tenant knows may, until rights per role
 exist (UC-7.3)."
@@ -146,8 +153,13 @@ of 2026-12-05 this holds only for the command line and for a raise. The HTTP sur
 app admit an answer to a step only from the person its wait is addressed to. The command line
 answers as the operator who invoked it, unchecked, because it reaches the database directly. The
 answer on the HTTP surface takes no correction of the step's work: `--correct` stays on the
-command line. The
-quality history counts failures from the ledger; result defects are counted only for runs a
+command line. A rejection halts the run, and neither the web app nor the HTTP surface resumes a
+halted run yet: resuming it needs the command line until a later change builds resuming there.
+A wait that names no role is addressed to the person on whose behalf the run acts. Where that
+person has left, nobody can answer it over HTTP: an operator answers it on the command line. A
+command-line answer to several steps at once checks all of them in its first transaction and
+records the answer to each further step in a transaction of its own. An answer that races
+between those transactions is refused, not told it was answered so already. The quality history counts failures from the ledger; result defects are counted only for runs a
 caller names, because nothing records them before `0.5.0`. The maturity threshold holds for the
 adapter the configuration resolves, not for every adapter that could serve the step. A person
 reporting an act performed at level 1 is trusted: Taktus does not check the act happened, and the

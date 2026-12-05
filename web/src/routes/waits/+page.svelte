@@ -72,6 +72,9 @@
 		<!-- The surface lists the five most urgent; every one of a kind is on its own page. -->
 		<h2>Every one, by kind</h2>
 		<ul class="kinds">
+			{#if today.steps}
+				<li data-line="steps"><a href={today.steps.href}>{today.steps.text}</a></li>
+			{/if}
 			{#each today.lines as line (line.kind)}
 				<li><a href={line.href}>{line.text}</a></li>
 			{/each}

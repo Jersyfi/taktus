@@ -1539,12 +1539,25 @@ class RunEngine:
                 answered.append((kind, step_run))
                 if decision is not None:
                     decisions[step_id] = decision
+            # The first write of the answer checks, under a claim on the run's answers, that
+            # every step still waits as it was read: of two answers at once, one lands and the
+            # other is refused, writing nothing (ADR-0039 as amended).
+            guard: Callable[[], Awaitable[None]] | None = self._still_waiting(
+                run, {s.step_id: run.step_run(s.step_id) for _, s in answered}
+            )
             run = self._corrected(run, decisions)
+            # The wait on a person ends with the answer, in the answer's first transaction.
+            # Its record names no one; the answer's own entry names who answered (ADR-0015,
+            # protective rule).
+            closed: list[dict[str, Any]] = []
             for _, step_run in answered:
-                # The wait on a person ends with the answer. Its record names no one; the
-                # answer's own entry names who answered (ADR-0015, protective rule).
-                run, _ = await self._close_block(run, run.step_run(step_run.step_id))
-            answered = [(k, s.model_copy(update={"block": None})) for k, s in answered]
+                record = await self._block_record(run, run.step_run(step_run.step_id))
+                if record is not None:
+                    closed.append(record)
+            answered = [
+                (k, s.model_copy(update={"block": None, "waiting_since": None, "waits": 0}))
+                for k, s in answered
+            ]
             for _, step_run in answered:
                 run = run.with_step_run(step_run)
             for index, (kind, step_run) in enumerate(answered):
@@ -1565,7 +1578,10 @@ class RunEngine:
                     actor=command.actor,
                     enqueue=job,
                     proposal=proposal,
+                    guard=guard,
+                    before=closed,
                 )
+                guard, closed = None, []
             for decision in decisions.values():
                 await self._counted(run, decision)
             if command.rejected:
@@ -1610,17 +1626,25 @@ class RunEngine:
                 f"step {step_run.step_id!r} takes the answers {', '.join(takes)}, not "
                 f"{command.answer}"
             )
-        run = await self.confirm(
-            ConfirmSteps(
-                run_id=run.id,
-                steps=(step_run.step_id,),
-                actor=command.actor,
-                tenant=command.tenant,
-                performed=command.answer == "performed",
-                rejected=command.answer == "reject",
-                enqueue=True,
+        try:
+            run = await self.confirm(
+                ConfirmSteps(
+                    run_id=run.id,
+                    steps=(step_run.step_id,),
+                    actor=command.actor,
+                    tenant=command.tenant,
+                    performed=command.answer == "performed",
+                    rejected=command.answer == "reject",
+                    enqueue=True,
+                )
             )
-        )
+        except _AnswerRace:
+            # Another answer landed first: the same one is what happened, another is refused.
+            async with self._work.transaction(command.tenant):
+                stored = await self._runs.get(command.tenant, command.run_id)
+            if stored is None:
+                raise
+            return await self._answered_already(stored, stored.step_run(step_run.step_id), command)
         return Answered(run=run, step=run.step_run(step_run.step_id), already=False)
 
     async def _answered_already(self, run: Run, step_run: StepRun, command: AnswerStep) -> Answered:
@@ -5438,10 +5462,75 @@ class RunEngine:
         )
         return run, step_run.model_copy(update={"block": opened})
 
-    async def _close_block(self, run: Run, step_run: StepRun, **more: Any) -> tuple[Run, StepRun]:
+    def _still_waiting(
+        self, run: Run, read: Mapping[StepId, StepRun]
+    ) -> Callable[[], Awaitable[None]]:
+        """The check an answer's first write makes inside its transaction: under the claim on
+        the run's answers, the stored run still holds every answered step as it was read —
+        waiting for a person, in the same block. Raises `_AnswerRace` where another answer
+        landed first; the transaction then writes nothing. Without a claims port the store's
+        transaction alone orders the two (the memory store's reads never suspend)."""
+
+        async def check() -> None:
+            if self._claims is not None:
+                await self._claims.hold(run.tenant, f"run.answer:{run.id}")
+            stored = await self._runs.get(run.tenant, run.id)
+            for step_id, before in read.items():
+                try:
+                    now = None if stored is None else stored.step_run(step_id)
+                except KeyError:
+                    now = None
+                if (
+                    now is None
+                    or now.state is not StepState.WAITING_HUMAN
+                    or now.block != before.block
+                ):
+                    raise _AnswerRace(
+                        f"step {step_id!r} was answered by another answer at the same time; "
+                        "nothing of this one was recorded"
+                    )
+
+        return check
+
+    async def _block_record(self, run: Run, step_run: StepRun) -> dict[str, Any] | None:
+        """The block the step is in, ended now, as the arguments of `_record` for the entry
+        that names its record: the record goes into the object store first. None for a step
+        that is not blocked. The caller writes the entry in the transaction that clears the
+        block from the step run, as `_close_block` does."""
+        open_block = step_run.block
+        if open_block is None and step_run.waiting_since is not None:
+            open_block = OpenBlock(
+                account=waiting.ACCOUNT, cause=block.AT_CAPACITY, since=step_run.waiting_since
+            )
+        if open_block is None:
+            return None
+        document = blocked.record(
+            open_block,
+            run_id=run.id,
+            step_id=step_run.step_id,
+            process_version=run.process_version,
+            until=self._clock.now(),
+        )
+        digest = await self._objects.put(_canonical(document))
+        cleared = step_run.model_copy(update={"block": None, "waiting_since": None, "waits": 0})
+        return {
+            "kind": blocked.RECORD_KIND,
+            "step": cleared,
+            "outcome": open_block.cause,
+            "digest": digest,
+        }
+
+    async def _close_block(
+        self,
+        run: Run,
+        step_run: StepRun,
+        guard: Callable[[], Awaitable[None]] | None = None,
+        **more: Any,
+    ) -> tuple[Run, StepRun]:
         """The block the step is in ended now. Its record goes into the object store, and
         `step.waited` names it by digest with the cause as outcome, in the transaction that
-        clears it from the step run. Nothing happens for a step that is not blocked."""
+        clears it from the step run. Nothing happens for a step that is not blocked. `guard`
+        is checked in that transaction before anything is written (`_commit`)."""
         open_block = step_run.block
         if open_block is None and step_run.waiting_since is not None:
             # A wait at capacity begun before a step run carried its block (migration 0018).
@@ -5466,6 +5555,7 @@ class RunEngine:
             step=step_run,
             outcome=open_block.cause,
             digest=digest,
+            guard=guard,
         )
         return run, step_run
 
@@ -8583,6 +8673,7 @@ class RunEngine:
         before: Sequence[Mapping[str, Any]] = (),
         after: Sequence[Mapping[str, Any]] = (),
         inside: Callable[[], Awaitable[None]] | None = None,
+        guard: Callable[[], Awaitable[None]] | None = None,
     ) -> Run:
         """One transaction: the run as it now is, and — when `kind` is given — the ledger entry
         that says what changed. Either both land or neither does. A step that finished with a
@@ -8595,9 +8686,13 @@ class RunEngine:
         decision on a proposal — outcome, action class, document digest — as `proposal.decided`,
         naming no person (ADR-0110). `before` and `after` are further entries, each the
         arguments of `_record`, recorded before and after the entry of `kind`; `inside` is a
-        write of the queue's that lands in the same transaction (ADR-0128)."""
+        write of the queue's that lands in the same transaction (ADR-0128); `guard` is a check
+        made first in the transaction, before anything is written: what it raises leaves the
+        transaction writing nothing (a person's answer, ADR-0039 as amended)."""
         run = run.model_copy(update={"updated_at": self._clock.now()})
         async with self._work.transaction(run.tenant):
+            if guard is not None:
+                await guard()
             await self._fence(run)
             if new and await self._runs.get(run.tenant, run.id) is not None:
                 raise RunExists(run.id)
@@ -8984,6 +9079,11 @@ class _Recount(Exception):
 
 type _Costs = Mapping[str, tuple[dict[str, float], dict[date, dict[str, float]]]]
 """Per unit limit: what its runs of the period cost, and what they cost per day."""
+
+
+class _AnswerRace(NotAwaiting):
+    """Another answer to the same step landed first: the check an answer's first write makes
+    inside its transaction found the step no longer waiting as it was read."""
 
 
 class _UnitRace(Exception):

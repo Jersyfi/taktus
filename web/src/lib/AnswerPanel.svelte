@@ -3,16 +3,22 @@
 	DEC-0245). The surface names them: a control is shown only for a step it says this reader may
 	answer, and only for the answers it says the step takes. A rejection halts the run, so it is
 	read back before it is sent (ADR-0008). The answer is said at the control; a failure is said as
-	one, with a retry. No person is named here (principle 14).
+	one, with a retry. Every control names its step in its accessible name, and "Not now" gives the
+	focus back to the control that opened the read-back. Where the last read of what waits failed,
+	the controls of the read before stay and the failure is said, with a retry. No person is named
+	here (principle 14).
 -->
 <script lang="ts">
-	import { asked, rejectionReadBack, type Said, type StepAnswer, type WaitingStep } from './answering';
+	import { tick } from 'svelte';
+	import { asked, rejectionReadBack, WAITS_UNREAD, type Said, type StepAnswer, type WaitingStep } from './answering';
 
 	let {
 		steps,
 		said = {},
 		busy = null,
-		onAnswer
+		unread = false,
+		onAnswer,
+		onReread = () => {}
 	}: {
 		/** The steps the surface says wait for this reader. */
 		steps: WaitingStep[];
@@ -20,54 +26,78 @@
 		said?: Record<string, Said>;
 		/** The step whose answer is under way, if any. */
 		busy?: string | null;
+		/** The last read of what waits failed: `steps` is the read before it. */
+		unread?: boolean;
 		onAnswer: (step: string, answer: StepAnswer) => void;
+		onReread?: () => void;
 	} = $props();
 
 	let rejecting: string | null = $state(null);
+	let section: HTMLElement | undefined = $state();
+
+	async function notNow(step: string) {
+		rejecting = null;
+		await tick();
+		section?.querySelector<HTMLButtonElement>(`[data-opens-reject="${CSS.escape(step)}"]`)?.focus();
+	}
 	const answered = $derived(Object.keys(said).filter((id) => !steps.some((s) => s.step_id === id)));
 </script>
 
-{#if steps.length || answered.length}
-	<section class="answers" aria-labelledby="answers-title">
+{#if steps.length || answered.length || unread}
+	<section class="answers" aria-labelledby="answers-title" bind:this={section}>
 		<h2 id="answers-title">Waits for you</h2>
+		{#if unread}
+			<p class="said refused" role="alert" data-said="unread">{WAITS_UNREAD}</p>
+			<button type="button" onclick={onReread}>Try again</button>
+		{/if}
 		<ul>
 			{#each steps as step (step.step_id)}
 				{@const result = said[step.step_id]}
 				<li class="card" data-waiting={step.step_id}>
 					<p class="eyebrow">{step.step_id} · {step.method}</p>
-					<p>{asked(step)}</p>
+					<p id="asked-{step.step_id}">{asked(step)}</p>
 					{#if step.reason}<p class="muted">{step.reason}</p>{/if}
 					{#if rejecting === step.step_id}
 						<div class="confirm">
-							<p>{rejectionReadBack(step.step_id)}</p>
+							<p id="reject-{step.step_id}">{rejectionReadBack(step.step_id)}</p>
 							<div class="row">
 								<button
 									type="button"
 									class="primary"
 									data-act="step.reject"
+									aria-describedby="reject-{step.step_id}"
 									disabled={busy !== null}
 									onclick={() => {
 										rejecting = null;
 										onAnswer(step.step_id, 'reject');
 									}}>Reject {step.step_id}</button
 								>
-								<button type="button" disabled={busy !== null} onclick={() => (rejecting = null)}>Not now</button>
+								<button type="button" aria-label="Not now: keep {step.step_id} waiting" disabled={busy !== null} onclick={() => void notNow(step.step_id)}
+									>Not now</button
+								>
 							</div>
 						</div>
 					{:else}
 						<div class="row">
 							{#if step.answers.includes('confirm')}
-								<button type="button" class="primary" data-act="step.confirm" disabled={busy !== null} onclick={() => onAnswer(step.step_id, 'confirm')}
+								<button type="button" class="primary" data-act="step.confirm" aria-label="Confirm {step.step_id}" aria-describedby="asked-{step.step_id}" disabled={busy !== null} onclick={() => onAnswer(step.step_id, 'confirm')}
 									>Confirm</button
 								>
 							{/if}
 							{#if step.answers.includes('performed')}
-								<button type="button" class="primary" data-act="step.performed" disabled={busy !== null} onclick={() => onAnswer(step.step_id, 'performed')}
+								<button type="button" class="primary" data-act="step.performed" aria-label="I did {step.step_id}" aria-describedby="asked-{step.step_id}" disabled={busy !== null} onclick={() => onAnswer(step.step_id, 'performed')}
 									>I did it</button
 								>
 							{/if}
 							{#if step.answers.includes('reject')}
-								<button type="button" disabled={busy !== null} onclick={() => (rejecting = step.step_id)}>Reject…</button>
+								<button
+									type="button"
+									data-opens-reject={step.step_id}
+									aria-label="Reject {step.step_id}…"
+									aria-describedby="asked-{step.step_id}"
+									disabled={busy !== null}
+									onclick={() => (rejecting = step.step_id)}>Reject…</button
+								>
 							{/if}
 						</div>
 					{/if}
@@ -78,7 +108,9 @@
 							{result.text}
 						</p>
 						{#if result.kind === 'failed'}
-							<button type="button" disabled={busy !== null} onclick={() => onAnswer(step.step_id, result.answer)}>Try again</button>
+							<button type="button" aria-label="Try again: answer {step.step_id}" disabled={busy !== null} onclick={() => onAnswer(step.step_id, result.answer)}
+								>Try again</button
+							>
 						{/if}
 					{/if}
 				</li>
