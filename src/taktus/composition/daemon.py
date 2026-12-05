@@ -524,6 +524,12 @@ class Wired:
         return self.engine
 
     @property
+    def step_answers(self) -> RunEngine:
+        """A person's answer to a step a run waits for, through the engine (ADR-0039 as
+        amended): handed to a runner through the queue the engine is wired with."""
+        return self.engine
+
+    @property
     def takeover_instructions(self) -> TakeoverTrials:
         """A process's takeover instructions and the trials of them (ADR-0180)."""
         if self.instructions is None:

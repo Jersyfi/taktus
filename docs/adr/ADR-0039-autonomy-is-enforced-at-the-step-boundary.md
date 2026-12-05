@@ -114,13 +114,60 @@ ADR-0184. A run a result defect was raised against counts as failed in its proce
 history, whenever the defect was raised; the sentence below on result defects counted "only for
 runs a caller names" no longer holds. A caller may still name further runs.
 
+## Amendment — who answers a waiting step on the HTTP surface and in the web app (2026-12-05)
+
+DEC-0245. A process at level 2 waited for a person, and only the command line could answer it.
+A process built in the web app therefore never finished from the web app.
+
+The HTTP surface now answers a waiting step: `POST /runs/{run}/steps/{step}/confirm`,
+`/performed` and `/reject`. `GET /runs/{run}/waits` lists the steps that wait for the reader, and
+the web app shows a control for those alone. Today and *Waits* list them as well.
+
+One rule says whom a wait is addressed to. A wait that names a role is answered by a person who
+holds that role. A wait that names none is answered by the person on whose behalf the run acts.
+Holding `run.steer` adds nobody: steering a run is not deciding its steps. The list of what waits
+and the gate on the answer use the same rule (`run/domain/service/answering.py`).
+
+The answer is recorded with the person as actor, as before, and the run is handed to a runner
+with a job. The request therefore returns at once. The same answer repeated changes nothing and
+says so. No MCP tool answers a step, so a person's own AI client cannot answer one.
+
+Two decisions on one waiting run at once land one. The decisions are an answer to a step, and a
+pause or a cancellation that halts the run at its boundary. Each takes the claim
+`run.answer:<run>` in its first write and reads the run again inside that transaction. It writes
+nothing unless the stored run is still the run it read, so no stale copy of the run is written
+over another decision. The wait's record, the answer, the decision on its proposal and the
+runner's job land in that one transaction. An answer that loses reads the run again: it is told
+the step was answered so already, is refused where another answer or a halt came first, or is
+made again where something else changed the run. A pause or a cancellation that loses is asked
+again from the stored run. The command line's answer goes through the same check. Who may is
+checked before anything is said of a step, also of one answered already. A claim held past the
+store's bound on a wait for a lock is refused with "try again", writing nothing.
+
+This makes one sentence of *Where this promise ends* false for these surfaces: "Who may confirm a
+step or approve a raise is not checked: any identity the tenant knows may, until rights per role
+exist (UC-7.3)."
+
 ## Where this promise ends
 A level is applied to a step before it starts. A step that started under an earlier rule — an
 existing run's step that was already admitted — is not asked again. Level 4 is applied as level 3
 until `0.6.0` builds it. Levels per risk class are not built: the risk classes are a tenant's
 configuration that does not exist yet. Who may confirm a step or approve a raise is not checked:
-any identity the tenant knows may, until rights per role exist (UC-7.3). The
-quality history counts failures from the ledger; result defects are counted only for runs a
+any identity the tenant knows may, until rights per role exist (UC-7.3). Since the amendment
+of 2026-12-05 this holds only for the command line and for a raise. The HTTP surface and the web
+app admit an answer to a step only from the person its wait is addressed to. The command line
+answers as the operator who invoked it, unchecked, because it reaches the database directly. The
+answer on the HTTP surface takes no correction of the step's work: `--correct` stays on the
+command line. A rejection halts the run, and neither the web app nor the HTTP surface resumes a
+halted run yet: resuming it needs the command line until a later change builds resuming there.
+A wait that names no role is addressed to the person on whose behalf the run acts. Where that
+person has left, nobody can answer it over HTTP: an operator answers it on the command line. A
+command-line answer to several steps at once checks all of them in its first transaction and
+records the answer to each further step in a transaction of its own. An answer that races
+between those transactions is refused, not told it was answered so already. The claim orders
+the answers, the pause and the cancellation only. Another write of a waiting run that does not
+take it — a deadline's escalation, a stop of its adapter — can still overwrite an answer that
+landed between its read and its write. The quality history counts failures from the ledger; result defects are counted only for runs a
 caller names, because nothing records them before `0.5.0`. The maturity threshold holds for the
 adapter the configuration resolves, not for every adapter that could serve the step. A person
 reporting an act performed at level 1 is trusted: Taktus does not check the act happened, and the
