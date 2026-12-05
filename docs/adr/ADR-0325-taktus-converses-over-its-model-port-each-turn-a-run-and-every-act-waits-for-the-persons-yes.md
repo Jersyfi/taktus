@@ -120,7 +120,9 @@ the same.
 **A request a turn raises is its person's.** A decision request raised by a marked run is
 addressed to the run's person alone (`private_to`, migration `0114`), whatever role decides it.
 No holder of that role lists it, reads it or answers it, and it reaches no channel. A
-remediation of a marked run is marked too.
+remediation of a marked run is marked too, and so is a run derived from it. The view of what a
+wrong result reached (`GET /dependencies/wrong-result/{run}/{step}`) answers a turn as one that
+does not exist, to every reader, its person included: a turn is never shown as a run.
 
 **No count and no case holds a turn.** The repository lists every run, because the engine, the
 conversation, a data-protection search and the tenant's export must find them all. Whatever

@@ -661,6 +661,22 @@ async def test_a_corrected_draft_is_proposed_as_a_case_and_enters_the_set_once_c
     ]
 
 
+async def test_a_corrected_result_of_a_turn_never_becomes_a_case() -> None:
+    """A run marked private — a turn of a person's conversation — is never a case, however its
+    result was corrected: a case is kept and trained on (ADR-0325 §7)."""
+    world = await World().setup()
+    run = await world.real_run({"message": "It broke.", "mailbox": "support"})
+    async with world.persistence.transaction(TENANT):
+        stored = await world.runs.get(TENANT, run.id)
+        assert stored is not None
+        await world.runs.put(TENANT, stored.model_copy(update={"private": True}))
+    await CorrectResultHandler(world.runs, world.persistence, world.objects, world.ledger).execute(
+        CorrectResult(TENANT, run.id, "draft", "We are sorry. We send a new one.", actor=WHO)
+    )
+    assert await world.evaluations.propose_cases(TENANT) == []
+    assert await world.kinds("evaluation.case") == []
+
+
 async def test_a_case_keeps_no_personal_input_the_tenant_does_not_allow() -> None:
     world = await World().setup(scoped=True)
     version = await _active(world)
