@@ -13,8 +13,8 @@ Two roles exist from the first start. `make start` gives the person who installe
 
 | Role | What it is for | Rights `make start` grants it |
 |---|---|---|
-| `owner` | the role Taktus addresses the tenant's own decisions to | none |
-| `administrator` | administers people, keys, rights and the structure | `tenant.administer`, `structure.shape`, `project.company`, `run.steer` |
+| `owner` | the role Taktus addresses the tenant's own decisions to, and every person's step that names no role | none |
+| `administrator` | administers identities, their keys, roles and rights, channel links and quotas per unit; shapes the structure; creates projects for the whole company; pauses and cancels any run | `tenant.administer`, `structure.shape`, `project.company`, `run.steer` |
 
 Both can be handed on with the commands below. A tenant created with `taktusctl tenant create`
 starts with neither.

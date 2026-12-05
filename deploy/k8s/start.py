@@ -100,6 +100,10 @@ class Cluster:
             *self.kubectl, "exec", self.pod(), "-c", CONTAINER, "--", "taktusctl", *arguments
         )
 
+    def on_the_host(self) -> str:
+        """How a person runs `taktusctl` in the pod this command used, from their workstation."""
+        return " ".join([*self.kubectl, "exec", self.pod(), "-c", CONTAINER, "--", "taktusctl"])
+
     def described(self) -> dict[str, object]:
         """The cluster as the record names it: its server version and its node count."""
         version = self.run("kubectl", "version", "--output=json")
@@ -156,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         options.name,
         options.address,
         show_key=shared.shows_key(options.show_key),
+        on_the_host=cluster.on_the_host(),
     )
     shared.stage("creating the first tenant", made)
     marks["tenant_ready"] = shared.now()

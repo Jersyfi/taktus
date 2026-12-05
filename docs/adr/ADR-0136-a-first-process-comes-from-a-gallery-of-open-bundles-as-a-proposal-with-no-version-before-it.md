@@ -193,16 +193,44 @@ terminal, as `taktusctl identity add` shows one.
 
 The first person's roles are given only when `first start` creates the tenant. A tenant that
 exists, created before this amendment or by `taktusctl tenant create`, is not changed: its
-roles are given with `taktusctl identity roles` and `taktusctl identity grant`. The tenant, the
-identity and each grant are written one after the other, not as one transaction. Where the
-command fails between them, a second run creates nothing, and the missing grant is given by
-hand. The role `owner` is not the owner's seat: the pages *Needs*, *Findings*, *Alerts* and
-*Backup* still follow the owner-facing channel (ADR-0045), which `first start` does not
-configure. The role `owner` is granted no right of an agent (`agent.*`); the person's own agent
-reads, and acts only after a grant. The key carries what the two roles carry. Whoever reads the
-terminal where it was printed holds the tenant's administration until the key is replaced with
-`taktusctl identity key`. A terminal's scrollback is the person's own; the command does not
-clear it.
+roles are given with `taktusctl identity roles` and `taktusctl identity grant`.
+
+The tenant, the identity and each grant are written one after the other, not as one
+transaction. A second run repairs a run that failed among the grants. It grants the rights of
+the role `administrator` that are missing, and says which. It does so only where the instance
+serves exactly one tenant besides `default`, and that tenant's identity `idn_admin` holds the
+role `administrator`; that is how the command tells the tenant it created. Anywhere else it
+grants nothing. A run that failed before the identity was written leaves a tenant without it,
+which a second run does not repair; the identity is then added by hand. The repair cannot tell
+a right that was never granted from one an administrator withdrew from `administrator` later:
+a second run grants that right again.
+
+The role `owner` is not the owner's seat. The pages *Needs*, *Findings*, *Alerts* and *Backup*,
+and the reports sent to the owner, follow the owner-facing channel (ADR-0045), which
+`first start` does not configure. They are not among what the first person gains. What the
+role `owner` does give them, in every product module that names it:
+
+- the inner trace of every run of the tenant (ADR-0135);
+- pausing and cancelling any run, whoever started it (ADR-0236);
+- declaring value streams (ADR-0159), and declaring, starting and deciding chains (ADR-0301);
+- stating the basis of the figures, setting the views and their entitlements, and setting
+  report definitions; reading every value proposal and every report definition;
+- stating the targets per process while no role of the tenant holds `process.steer`
+  (ADR-0293);
+- every shipped default view and every figure, at full depth;
+- exporting the tenant's whole ledger (ADR-0253);
+- answering every decision request addressed to the role `owner`, which includes the anchors
+  of the shipped default (ADR-0042);
+- every person's step, waiting step and fallback that names no role. Escalations, chains,
+  partner exchanges, the stage view and the role profiles address such a step to `owner`.
+  Before this amendment no one in a new tenant held `owner`, so such a step reached nobody; now
+  it reaches the first person.
+
+The role `owner` is granted no right of an agent (`agent.*`); the person's own agent reads, and
+acts only after a grant. The key carries all of this and the administration of the role
+`administrator`. Whoever reads the terminal where it was printed holds it until the key is
+replaced with `taktusctl identity key`. A terminal's scrollback is the person's own; the
+command does not clear it.
 
 The measurement with a person is the person's, reported in the repository. The script records
 the time; it does not observe the person, and the report names nobody (principle 14).

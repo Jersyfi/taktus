@@ -6,15 +6,17 @@ its first person. That person holds the roles `owner` and `administrator`, and t
 rights of a process (DEC-0245). The account key is printed once where the output is a terminal
 or `--show-key` asks for it; here the output is a pipe. Run again, the command creates and
 grants nothing and names the same tenant. On an instance that serves a tenant already, it
-creates and grants nothing either. `taktusctl first rehearsal` reads, as JSON, that no
-rehearsal has run yet. The database is the test's own, as for the tenant registry: the shared
-one holds other tests' tenants.
+creates and grants nothing either. A second run repairs what an interrupted one left out: a
+right of the role `administrator` missing in the one tenant whose `idn_admin` holds that role.
+`taktusctl first rehearsal` reads, as JSON, that no rehearsal has run yet. The database is the
+test's own, as for the tenant registry: the shared one holds other tests' tenants.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import pty
 import subprocess
 from typing import Any
 
@@ -127,3 +129,67 @@ def test_an_instance_that_serves_a_tenant_already_gets_no_role_and_no_right(
     rights = command(own_database, "identity", "rights", "--tenant", tenant)
     assert rights.stdout.strip() == f"no role of {tenant} holds a right"
     assert stored(own_database, tenant) == {"roles": {}, "kinds": []}
+
+
+def test_the_key_is_printed_where_the_output_is_a_terminal(own_database: str) -> None:
+    environment = {**os.environ, **PLAIN, "TAKTUS_DATABASE_URL": own_database}
+    leader, follower = pty.openpty()
+    process = subprocess.Popen(  # noqa: S603 — our own entry point, fixed arguments
+        [taktusctl(), "first", "start"],
+        stdout=follower,
+        stderr=subprocess.PIPE,
+        env=environment,
+    )
+    os.close(follower)
+    out = b""
+    while True:
+        try:
+            chunk = os.read(leader, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        out += chunk
+    os.close(leader)
+    process.wait(timeout=120)
+    assert process.returncode == 0
+    shown = out.decode()
+    assert "shown once" in shown and "tka_" in shown and "not shown" not in shown
+
+
+def test_a_second_start_grants_what_an_interrupted_one_left_out(own_database: str) -> None:
+    made = first(own_database, "start")
+    assert made.returncode == 0, made.stderr
+    tenant = made.stdout.splitlines()[0].removeprefix("tenant ")
+    for right in ("run.steer", "project.company"):
+        taken = command(
+            own_database, "identity", "withdraw", "--role", "administrator", "--right", right,
+            "--tenant", tenant,
+        )  # fmt: skip
+        assert taken.returncode == 0, taken.stderr
+    again = first(own_database, "start")
+    assert again.returncode == 0, again.stderr
+    assert "nothing was created" in again.stdout
+    assert "Repaired: the role administrator was granted project.company, run.steer" in again.stdout
+    rights = command(own_database, "identity", "rights", "--tenant", tenant)
+    assert rights.stdout.splitlines() == [ADMINISTERING]
+    third = first(own_database, "start")
+    assert "Repaired" not in third.stdout, "a whole first start is not repaired again"
+
+
+def test_nothing_is_repaired_where_idn_admin_does_not_hold_the_administrator_role(
+    own_database: str,
+) -> None:
+    made = first(own_database, "start")
+    tenant = made.stdout.splitlines()[0].removeprefix("tenant ")
+    for arguments in (
+        ("identity", "withdraw", "--role", "administrator", "--right", "run.steer"),
+        ("identity", "roles", "idn_admin", "--role", "owner"),
+    ):
+        done = command(own_database, *arguments, "--tenant", tenant)
+        assert done.returncode == 0, done.stderr
+    again = first(own_database, "start")
+    assert again.returncode == 0, again.stderr
+    assert "Repaired" not in again.stdout
+    rights = command(own_database, "identity", "rights", "--tenant", tenant)
+    assert "run.steer" not in rights.stdout

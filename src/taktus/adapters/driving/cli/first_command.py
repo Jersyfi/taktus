@@ -62,6 +62,8 @@ rights of a process, which are asked for once any role holds one (ADR-0257 §2).
 
 KEY_LINE = "Your account key, shown once — keep it like a password: "
 """How the key's line begins; `make start` and its verification read it."""
+NOT_SHOWN = "Your account key is not shown: this output is not a terminal."
+"""How the line begins that replaces the key's; the start scripts name their own command."""
 
 StateDir = Annotated[
     Path,
@@ -106,19 +108,19 @@ def start(
     """Create the first tenant and its first person, owner and administrator, once, and print
     how to sign in."""
 
-    async def act(services: Services) -> tuple[str, str | None]:
+    async def act(services: Services) -> tuple[str, str | None, tuple[Right, ...]]:
         served = [t for t in await services.tenants.every() if t.id != DEFAULT_TENANT]
         if served:
-            return served[0].id, None
+            return served[0].id, None, await _repaired(services, [t.id for t in served])
         created = await services.tenants.create(name)
         _, key = await services.identities.add(
             created.id, ADMINISTRATOR, (created.id,), roles=(OWNER, ADMINISTRATOR_ROLE)
         )
         for right in ADMINISTRATOR_RIGHTS:
             await services.identities.grant(created.id, ADMINISTRATOR_ROLE, right, by=ADMINISTRATOR)
-        return created.id, key
+        return created.id, key, ()
 
-    tenant, key = _with(ctx, state_dir, act)
+    tenant, key, repaired = _with(ctx, state_dir, act)
     typer.echo(f"tenant {tenant}")
     renewed = f"taktusctl identity key {ADMINISTRATOR} --tenant {tenant}"
     if key is None:
@@ -126,21 +128,47 @@ def start(
             f"This instance serves a tenant already; nothing was created. A new key for "
             f"{ADMINISTRATOR}: {renewed}"
         )
+        if repaired:
+            typer.echo(
+                f"Repaired: the role {ADMINISTRATOR_ROLE} was granted "
+                f"{', '.join(r.value for r in repaired)}, which an earlier first start had "
+                "left out."
+            )
         return
     if show_key or sys.stdout.isatty():
         typer.echo(f"{KEY_LINE}{key}")
         typer.echo(f"Open {address} in your browser and sign in with it.")
     else:
-        typer.echo(
-            f"Your account key is not shown: this output is not a terminal. In a terminal, "
-            f"{renewed} issues a new one."
-        )
+        typer.echo(f"{NOT_SHOWN} In a terminal, {renewed} issues a new one.")
         typer.echo(f"Open {address} in your browser and sign in with that key.")
     typer.echo(
         f"You are this organisation's {OWNER} and its {ADMINISTRATOR_ROLE}. In the web app, "
         "you add people and issue keys under Administration, read the instance under "
         "Operation, tab Health, and shape the Structure."
     )
+
+
+async def _repaired(services: Services, served: list[str]) -> tuple[Right, ...]:
+    """The rights of the role `administrator` an interrupted first start left out, granted
+    now. Only where the instance serves one tenant besides `default` and its identity
+    `idn_admin` holds the role `administrator`: that is the tenant `first start` created.
+    Anywhere else nothing is granted (ADR-0136 §6)."""
+    if len(served) != 1:
+        return ()
+    tenant = served[0]
+    first_person = await services.identities.identity(tenant, ADMINISTRATOR)
+    if first_person is None or ADMINISTRATOR_ROLE not in first_person.roles:
+        return ()
+    held = {
+        right
+        for granted in await services.identities.granted(tenant)
+        if granted.id == ADMINISTRATOR_ROLE
+        for right in granted.rights
+    }
+    missing = tuple(r for r in ADMINISTRATOR_RIGHTS if r not in held)
+    for right in missing:
+        await services.identities.grant(tenant, ADMINISTRATOR_ROLE, right, by=ADMINISTRATOR)
+    return missing
 
 
 @first.command("rehearsal")

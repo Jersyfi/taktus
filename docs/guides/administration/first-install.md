@@ -301,7 +301,8 @@ docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity grant
 docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity grant --role administrator --right run.steer --tenant <tenant>
 ```
 
-The role `owner` is the role Taktus addresses the tenant's own decisions to. The role
+The role `owner` is the role Taktus addresses the tenant's own decisions to, and every
+person's step that names no role. The role
 `administrator` administers people, keys, rights and the structure in the web app. Neither
 holds the three rights of a process; the page *Organising* says why.
 

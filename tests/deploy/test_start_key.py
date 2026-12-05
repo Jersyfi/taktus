@@ -27,10 +27,19 @@ def start() -> Any:
     return module
 
 
+HOST = "docker compose -f deploy/docker/compose.yml -p n4 exec taktus taktusctl"
+
+
 def answering(asked: list[tuple[str, ...]]) -> Any:
     def taktusctl(*arguments: str) -> subprocess.CompletedProcess[str]:
         asked.append(arguments)
-        out = f"tenant tnt_first\n{start().KEY_LINE}{KEY}\nOpen the app and sign in with it.\n"
+        key = (
+            f"{start().KEY_LINE}{KEY}"
+            if "--show-key" in arguments
+            else "Your account key is not shown: this output is not a terminal. In a terminal, "
+            "taktusctl identity key idn_admin --tenant tnt_first issues a new one."
+        )
+        out = f"tenant tnt_first\n{key}\nOpen the app and sign in with it.\n"
         return subprocess.CompletedProcess(list(arguments), 0, out, "")
 
     return taktusctl
@@ -40,11 +49,13 @@ def answering(asked: list[tuple[str, ...]]) -> Any:
 def test_the_key_is_asked_for_and_printed_only_where_it_is_shown(shown: bool) -> None:
     asked: list[tuple[str, ...]] = []
     made, tenant, lines = start().first_start(
-        answering(asked), "N4 GmbH", "http://localhost:8080/app/", show_key=shown
+        answering(asked), "N4 GmbH", "http://localhost:8080/app/", show_key=shown, on_the_host=HOST
     )
     assert made.returncode == 0 and tenant == "tnt_first"
     assert ("--show-key" in asked[0]) is shown
     assert any(KEY in line for line in lines) is shown
+    if not shown:
+        assert f"{HOST} identity key idn_admin --tenant tnt_first" in lines[0]
     assert lines[-1] == "Open the app and sign in with it."
 
 
@@ -54,3 +65,11 @@ def test_the_key_is_shown_where_asked_or_on_a_terminal(monkeypatch: pytest.Monke
     assert module.shows_key(True) and not module.shows_key(False)
     monkeypatch.setattr(module.sys.stdout, "isatty", lambda: True)
     assert module.shows_key(False)
+
+
+def test_the_command_on_the_host_names_the_compose_project() -> None:
+    module = start()
+    named = module.Install("taktus-n4", "8194").on_the_host()
+    assert named.startswith("docker compose -f deploy/docker/compose.yml")
+    assert named.endswith("-p taktus-n4 exec taktus taktusctl")
+    assert " -p " not in module.Install(None, "8080").on_the_host()

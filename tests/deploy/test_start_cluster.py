@@ -44,7 +44,8 @@ if "exec" in args and "start" in args:
     if "--show-key" in args:
         print("Your account key, shown once — keep it like a password: {key}")
     else:
-        print("Your account key is not shown: this output is not a terminal.")
+        print("Your account key is not shown: this output is not a terminal. In a terminal, "
+              "taktusctl identity key idn_admin --tenant ten_first issues a new one.")
     print("Open https://taktus.example/app/ in your browser and sign in with it.")
     sys.exit(0)
 if "exec" in args and "rehearsal" in args:
@@ -164,3 +165,5 @@ def test_the_key_is_neither_asked_for_nor_printed_where_the_output_is_not_a_term
     created = next(c for c in calls if "first start" in c)
     assert "--show-key" not in created
     assert KEY not in done.stdout and "not shown" in done.stdout
+    host = "kubectl --namespace taktus exec taktus-all-0 -c taktusd -- taktusctl identity key"
+    assert host in done.stdout, "the command is the one a person types on their workstation"

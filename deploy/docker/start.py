@@ -64,12 +64,21 @@ def port_of(given: str | None) -> str:
 
 class Install:
     def __init__(self, project: str | None, port: str) -> None:
+        self.project = project
         self.compose = ["docker", "compose", "-f", str(COMPOSE_YAML)]
         if CONNECTORS_YAML.is_file():
             self.compose += ["-f", str(CONNECTORS_YAML)]
         if project:
             self.compose += ["-p", project]
         self.environment = {**os.environ, "TAKTUS_HTTP_PORT": port}
+
+    def on_the_host(self) -> str:
+        """How a person runs `taktusctl` in this instance from the repository's directory, as
+        the installation guide writes it."""
+        files = [COMPOSE_YAML, *([CONNECTORS_YAML] if CONNECTORS_YAML.is_file() else [])]
+        named = " ".join(f"-f {f.relative_to(ROOT)}" for f in files)
+        project = f" -p {self.project}" if self.project else ""
+        return f"docker compose {named}{project} exec taktus taktusctl"
 
     def run(self, *arguments: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
         return subprocess.run(  # noqa: S603 — fixed commands of this repository
@@ -103,14 +112,21 @@ def first_start(
     address: str,
     *,
     show_key: bool,
+    on_the_host: str,
 ) -> tuple[subprocess.CompletedProcess[str], str, list[str]]:
     """`taktusctl first start`, asked for the key only where it is shown. The answer, the
-    tenant it names, and the lines to print, never a key's line where none is shown."""
+    tenant it names, and the lines to print, never a key's line where none is shown. A
+    command the lines name is written as it is typed on the host: `on_the_host` runs
+    `taktusctl` in the instance."""
     asked = ["--show-key"] if show_key else []
     made = taktusctl("first", "start", "--name", name, "--address", address, *asked)
     lines = made.stdout.splitlines()
     tenant = lines[0].removeprefix("tenant ").strip() if lines else ""
-    told = [line for line in lines[1:] if show_key or not line.startswith(KEY_LINE)]
+    told = [
+        line.replace("taktusctl ", f"{on_the_host} ")
+        for line in lines[1:]
+        if show_key or not line.startswith(KEY_LINE)
+    ]
     return made, tenant, told
 
 
@@ -229,7 +245,11 @@ def main() -> int:
     stage("starting the containers", install.run(*install.compose, "up", "--detach", "--wait"))
     marks["ready"] = now()
     made, tenant, lines = first_start(
-        install.taktusctl, options.name, address, show_key=shows_key(options.show_key)
+        install.taktusctl,
+        options.name,
+        address,
+        show_key=shows_key(options.show_key),
+        on_the_host=install.on_the_host(),
     )
     stage("creating the first tenant", made)
     marks["tenant_ready"] = now()
