@@ -15,7 +15,9 @@ the newest of its run, within the horizon — is delivered on its own, at most a
 look. A settled one is recorded as `escalation.not_sent` and says nothing. The rest go into one
 summary per role and look, whose message is one line and a link. A rehearsal's escalation is
 recorded as not sent and reaches nobody: a rehearsal acts on nothing, and what it came to is the
-removal verdict or the proposal it was run for (ADR-0338).
+removal verdict or the proposal it was run for (ADR-0338). A turn of a person's conversation
+is recorded as not sent too, with the outcome `private`, and reaches nobody: no one but its
+person may read it, and the person hears of it in the conversation (ADR-0325 §7).
 
 This is wiring, because the run is the run component's record, the version the process
 component's, the package the governance component's and the channel the reporting component's.
@@ -52,7 +54,7 @@ from taktus.components.reporting.domain.model import (
     ReportState,
     Said,
 )
-from taktus.components.reporting.domain.service import backlog
+from taktus.components.reporting.domain.service import backlog, visibility
 from taktus.components.reporting.domain.service.rendering import run_url
 from taktus.components.run.domain.model import Run, RunState, StepState
 from taktus.components.run.domain.service import checking
@@ -72,6 +74,9 @@ SETTLED = "settled"
 SUMMARISED = "summarised"
 REHEARSED = "rehearsal"
 """The outcome of an escalation of a rehearsal run, which reaches nobody (ADR-0338)."""
+PRIVATE = "private"
+"""The outcome of an escalation of a turn of a person's conversation, which reaches nobody
+(ADR-0325 §7)."""
 OVERDUE = "escalation.overdue"
 HEALED = "step.healed"
 OWNER = "owner"
@@ -167,6 +172,9 @@ class EscalationWatch:
                 found = await self._facts(tenant, run_id, entry.ts)
                 if entry.rehearsal:
                     await self._record(tenant, found, NOT_SENT, REHEARSED, rehearsal=True)
+                    continue
+                if _private(found, entry):
+                    await self._record(tenant, found, NOT_SENT, PRIVATE)
                     continue
                 key = f"{run_id}#{number}"
                 facts[key] = found
@@ -497,3 +505,12 @@ def escalations_tick(
                 log.warning("an escalation passed its time to react", tenant=tenant, run=run_id)
 
     return tick
+
+
+def _private(facts: _Facts, entry: LedgerEntry) -> bool:
+    """Whether the escalated run is a turn of a person's conversation: marked so, or of the
+    process the instance keeps private (ADR-0325 §7). Its escalation reaches nobody."""
+    if facts.run is not None and facts.run.private:
+        return True
+    version = entry.refs.process_version or facts.escalated.process_version
+    return visibility.private(version.rpartition("@")[0])

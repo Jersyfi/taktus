@@ -89,26 +89,43 @@ its source. A person who wants Taktus's own reasoning asks in the conversation.
 ### 7. A turn's run is seen by no reader (amended 2026-12-05, DEC-0248)
 
 A turn's run carries the person's message in its inputs. Its steps carry what the person was
-told. §1 makes the conversation one person's, so the conversation process is **private**.
+told. §1 makes the conversation one person's, so a turn's run is **private**.
 
-A private process is hidden by the one predicate that every reading path asks
-(`src/taktus/components/reporting/domain/service/visibility.py`, ADR-0055 §5). No reader sees
-its runs. No reader reads their steps, origins, explanations, queries, spend or ledger entries,
-or a trace inside them. No reader receives their changes on the stream. No list, count, figure,
-report or vital sign counts them. The process itself is not offered to anyone to start by hand.
-The rule holds for every role: the owner's role and a role holding `tenant.administer` get no
-exception. Sharing a trace of such a run is refused, because the share asks the same predicate.
+**The mark.** The conversation marks the run private when it starts it (`Run.private`, stored
+with the run, migration `0114`). The mark never changes. It holds whatever the conversation
+process is called later, and whether or not the setting names one.
+
+**The predicate.** The one predicate that every reading path asks
+(`src/taktus/components/reporting/domain/service/visibility.py`, ADR-0055 §5) says no for a
+marked run to every reader. No reader sees such a run. No reader reads its steps, origins,
+explanations, queries, spend or ledger entries, or a trace inside it. No reader receives its
+changes on the stream. No list, count, figure, report or vital sign counts it. The rule holds
+for every role: the owner's role and a role holding `tenant.administer` get no exception.
+Sharing a trace of such a run is refused, because the share asks the same predicate.
+
+**The private process.** The composition also names the conversation process private, once,
+when it wires the instance, from `TAKTUS_CONVERSATION_PROCESS`. That process is not offered to
+anyone to start by hand, not drawn, and not counted. Its runs stored before the mark existed
+are hidden by this rule alone. The only composition that serves a read is `taktusd`'s `wire`,
+which names the process before it serves; no other builds the HTTP surface.
+
+**Nobody is told of a turn.** An escalation of a private run is recorded as
+`escalation.not_sent` with the outcome `private`, as a rehearsal's is (ADR-0338), and reaches
+nobody. A run's answer in the channel its command came from (ADR-0239) is not said for a
+private run: the conversation says its own answer, in the place the person wrote, and nowhere
+else.
+
+**A turn waits on nobody.** A turn's steps fall back to a person in the bundle. For a private
+run that fallback is never taken by anyone: a turn whose run escalated, halted or came to wait
+for a person is said in the conversation as "no answer was formed". The conversation then
+cancels the run as its person, so that it waits on nobody and nobody else is asked for it.
 
 The person sees their turns in the conversation itself (`GET /conversation`), and nowhere as
 runs. A turn is never drawn as a run, to anyone (DEC-0245). A run started by an act the person
 confirmed is a run of another process, and is seen as any run is.
 
-The rule is held in the predicate, not in each reader. A reader is formed in more than twenty
-places, and some form it without the structure's `unseen` set. A rule carried by the reader
-would miss those. The composition names the private processes once, when it wires the instance,
-from `TAKTUS_CONVERSATION_PROCESS`. A turn is started under a predicate of its own,
-`may_converse`: the process is private, and the organisation's structure lets the person see
-it. Only the conversation asks it.
+A turn is started under a predicate of its own, `may_converse`: the process is private, and the
+organisation's structure lets the person see it. Only the conversation asks it.
 
 ## Alternatives
 
@@ -123,6 +140,8 @@ it. Only the conversation asks it.
 - **The session of ADR-0277 without a project.** Rejected: a session's every statement names its
   source in the project's knowledge; a conversation without a project has none to name.
 
+- **The private process alone, without a mark on the run.** Rejected for §7: every turn would
+  depend on a setting staying as it is, and on module state the composition fills.
 - **The conversation process added to every reader's `unseen` set by the directory.** Rejected
   for §7: a reader formed outside the directory — a report for a role, a view shared with a role,
   a step's queries — would still see the runs. Starting a turn asks whether the person may see
@@ -158,12 +177,31 @@ in that it is said as "no answer was formed". The answer arrives when the run re
 step; the web page asks for it again every few seconds and does not stream it. How short and how
 good an answer is depends on the model the purpose `reasoning` resolves to.
 
-What §7 hides is what the application reads through the predicate. The tenant's ledger export
-(`GET /ledger/export`, the owner's role only) carries every entry of the tenant, a turn's
-included; its entries carry identifiers and digests, no text. The register of processing
-activities lists the process, as data protection requires. A figure computed per adapter rather
-than per process — a model's use and cost, a shared adapter's use by unit — counts a turn's
-model call, without its content. Whoever reads the database directly reads the runs; the rule
-is the application's, not the database's. A reader who read a turn before 2026-12-05 keeps what
-was read. The rule covers the one process the operator names; a process a tenant builds to
-answer people privately is not private unless it is that one.
+What §7 hides is what the application shows through the predicate and the producers it names.
+Some readers stay outside by design:
+
+- **The ledger export** (`GET /ledger/export`, the owner's role only) carries every entry of the
+  tenant, a turn's included. Its entries carry identifiers and digests, no text. It exists so
+  that the chain can be verified outside Taktus (ADR-0253), which needs every entry.
+- **The command line** (`taktusctl`) reads the database as the operator. Whoever operates the
+  instance can read every table; the rule is the application's, not the database's.
+- **A data-protection search** (ADR-0176) lists a turn whose provenance names the subject. The
+  law requires that every holding about a person is found.
+- **Telemetry spans** name a turn's run and its steps, without the message. They serve the
+  operator, not a reader of the tenant.
+- **The register of processing activities** lists the process, as data protection requires.
+- **A figure computed per adapter** rather than per process — a model's use and cost, a shared
+  adapter's use by unit — counts a turn's model call, without its content.
+- **An alert of the platform** (ADR-0106) — a lost claim, a capacity crossing — may name a
+  turn's run by its identifier, without its content, to the owner's role. An incident is shown
+  only where its process and its run may be seen.
+
+A turn stored before 2026-12-05 carries no mark. It stays hidden only while the setting
+`TAKTUS_CONVERSATION_PROCESS` names the same process: an operator who renames or removes it
+makes those earlier turns visible again. While a release before this one and this one run side
+by side, a turn the earlier release starts carries no mark either. A reader who read a turn
+before 2026-12-05 keeps what was read. A turn cancelled because it waited is cancelled only once
+its person looks at the conversation again; until then it stays escalated or waiting, seen by
+nobody and asked of nobody. Where no steering is wired, it is not cancelled at all. A process a
+tenant builds to answer people privately is not private unless it is the one the operator
+names.

@@ -270,7 +270,16 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
 
     async def incidents(reader: Reader) -> list[Incident]:
         found = await services.operation.incidents(reader.tenant)
-        return [i for i in found if _sees(reader, i.tenant, i.process_id)]
+        shown = [i for i in found if _sees(reader, i.tenant, i.process_id)]
+        # An incident about a turn of a person's conversation is seen by nobody (ADR-0325 §7).
+        about = {i.run_id for i in shown if i.run_id is not None}
+        private: set[str] = set()
+        async with services.work.transaction(reader.tenant):
+            for run_id in sorted(about):
+                run = await services.runs.get(reader.tenant, run_id)
+                if run is not None and run.private:
+                    private.add(run_id)
+        return [i for i in shown if i.run_id not in private]
 
     async def signals(reader: Reader) -> list[tuple[Corridor, Judged]]:
         found = await services.operation.signals(reader.tenant)

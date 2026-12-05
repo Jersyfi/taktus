@@ -469,11 +469,13 @@ role it would tie the core to a model stack and the removal test would be lost.
   `TAKTUS_CONVERSATION_PROCESS` names, whose steps reach it through the loopback connector's
   `orchestrator.conversation`; `ConversationInChat` is the owner channel's last reader
   (`OwnerAnswers.converse_with`). The repository's conversation process is S-09; the web page is
-  `web/src/routes/ask`. That process is private (ADR-0325 §7): `composition/daemon.py` names it
-  to the predicate with `visibility.keep_private`, which hides it, its runs, their counts and
-  their traces from every reader; the turn is started with `AgentSurface.start(private=True)`,
-  which asks `visibility.may_converse`, and the scheduled reports in `composition/reports.py`
-  leave it out.
+  `web/src/routes/ask`. A turn's run is private (ADR-0325 §7): `AgentSurface.start(private=True)`
+  marks it (`Run.private`, migration `0114`) and asks `visibility.may_converse`; the predicate
+  hides a marked run from every reader, and `composition/daemon.py` names the process to it
+  with `visibility.keep_private` for the turns stored before the mark. `composition/escalations.py`
+  and `composition/run_answers.py` tell nobody of a turn, `adapters/driving/rest/operation.py`
+  shows no incident about one, and `ConversationActs` cancels a turn that waits, as its person
+  (`AgentSurface.end_private`).
 - **A message to a running step** is the `api` role's (`adapters/driving/rest/steering.py`, the
   MCP tool `steer_step` under the right `agent.steer`, and the chat's read-back in
   `composition/takeover_in_channel.py` with the phrasebooks' `steer_*` entries; ADR-0156). Each

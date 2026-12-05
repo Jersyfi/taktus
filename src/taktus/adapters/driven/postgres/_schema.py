@@ -1013,6 +1013,7 @@ run = Table(
     Column("work", JSONB, nullable=False),
     Column("inputs", JSONB, nullable=False),
     Column("rehearsal", Boolean, nullable=False),  # ADR-0030
+    Column("private", Boolean, nullable=False, server_default=text("false")),  # ADR-0325 §7
     Column("actions", JSONB, nullable=False, server_default=text("'{}'::jsonb")),  # ADR-0039
     Column("deadlines", JSONB),  # the copy of its version's deadlines (ADR-0133)
     Column("bindings", JSONB),  # purposes bound to one model for this run alone (ADR-0149)

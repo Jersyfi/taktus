@@ -32,29 +32,43 @@ Nothing.
 
 ## 4. What you need to know to decide
 
-- **The correction.** The conversation process is private (ADR-0325 §7). The one predicate that
-  every reading path asks hides it from every reader: its runs, their content, their changes,
-  every count of them and every trace inside them. The owner's role and a role holding
-  `tenant.administer` get no exception. The person sees their turns in the conversation, and
-  nowhere as runs. Starting a turn still works: it asks whether the structure lets the person
-  see the process, and nothing else.
+- **The correction.** A turn's run is marked private when the conversation starts it, and the
+  mark is stored with the run (migration `0114`). The one predicate that every reading path
+  asks hides a marked run from every reader: the run, its content, its changes, every count of
+  it and every trace inside it. The conversation process is private too. That hides the turns
+  stored before the mark, and keeps the process from being started by hand (ADR-0325 §7). The
+  owner's role and a role holding `tenant.administer` get no exception. The person sees their
+  turns in the conversation, and nowhere as runs. Starting a turn still works: it asks whether
+  the structure lets the person see the process, and nothing else.
+- **Nobody is told of a turn.** An escalation of a turn is recorded as not sent, with the
+  outcome `private`, and reaches neither the owner's channel nor `GET /owner/reports`. A run's
+  answer in the channel its command came from is not said for a turn. An incident about a turn
+  is not shown. A turn that cannot be answered is said as "no answer was formed" and cancelled
+  as its person, so that it waits on nobody.
 - **Why one rule closes every path.** Every path that shows a run, a count or a trace already
   asks `visibility` (ADR-0055 §5). The rule sits inside that predicate, not in the reader each
-  path forms, so a reader formed without the structure's `unseen` set is under it too. The one
-  path that listed processes without the predicate, the scheduled reports, leaves the private
+  path forms, so a reader formed without the structure's `unseen` set is under it too. Every
+  path that holds a run passes its mark; the paths that read only the ledger look the run up.
+  The scheduled reports, which listed processes without the predicate, leave the private
   process out.
 - **The tests.**
   `tests/adapters/rest/test_a_conversation_is_its_persons_alone.py`: a person has a turn; a
-  colleague, a colleague with the owner's role and one holding `tenant.administer` each try
-  twenty-one probes and find nothing; every probe but the two of the trace is first shown to
-  find the turn while the rule is off; the person keeps the turn in their conversation; an ordinary process's run is seen as
-  before. `tests/components/reporting/test_visibility.py` holds the predicate, the trace and its
-  sharing included.
+  colleague, a colleague with the owner's role and one holding `tenant.administer` each probe
+  every path a run, its content, a count or a message about it is shown on, and find nothing.
+  For each of the three, each probe is first shown to find the turn with the rule off, or is
+  listed as showing nothing either way. The mark alone hides a turn when the setting is
+  removed. A turn that cannot be answered reaches nobody and waits on nobody. A private worker
+  run's trace is read and shared by nobody. The person keeps the turn in their conversation; an
+  ordinary process's run is seen as before. `tests/components/reporting/test_visibility.py`
+  holds the predicate.
 - **Who it affects.** Every instance that names a conversation process, from release 1.0's
-  conversation (ADR-0325) until this correction. Runs already stored are hidden at once: the
-  rule is applied when a run is read. What a colleague read before is not undone.
-- **What it does not cover.** The ledger export, the database itself, and figures counted per
-  adapter (ADR-0325, *Where this promise ends*).
+  conversation (ADR-0325) until this correction. Runs already stored are hidden at once, by
+  their process, while the setting names it. What a colleague read before is not undone.
+- **What it does not cover.** The ledger export, the command line, a data-protection search,
+  telemetry, figures counted per adapter, and a platform alert that names a run by its
+  identifier (ADR-0325, *Where this promise ends*).
+- **Met on the way.** `GET /summary` failed for the owner where a figure carried no value: it
+  read the value as a required key. It now reads it as optional.
 - **The gate is stricter, not weaker.** No check was removed or loosened.
 
 ## 5. Options
@@ -76,8 +90,9 @@ Nothing to answer. To object: "Reopen DEC-0248" in an issue.
 to every reader who may see the process, the owner's role included.
 **Why it was wrong:** a turn was made a run, and a run's visibility was decided by its process
 alone; nothing marked the conversation's runs as one person's.
-**What it now says:** the conversation process is private; no reader sees its runs, their
-content, their changes, their counts or their traces, on any path that asks the predicate.
+**What it now says:** a turn's run is marked private, and the conversation process is private;
+no reader sees such a run, its content, its changes, its counts or its traces, on any path that
+asks the predicate, and nobody is told of it or asked to answer for it.
 **What changed in substance:** nothing that was required; the code now holds what ADR-0325 §1
 and UC-1.14 already promised.
 **Recorded in:** #710

@@ -548,6 +548,7 @@ class RunMapper:
                 "work": document.get("work", {}),
                 "inputs": document.get("inputs", {}),
                 "rehearsal": document.get("rehearsal", False),
+                "private": document.get("private", False),
                 "actions": document.get("actions", {}),
                 "deadlines": document.get("deadlines") or None,
                 "bindings": document.get("bindings") or None,
@@ -800,6 +801,7 @@ class RunMapper:
                 "work": row.work,
                 "inputs": row.inputs,
                 "rehearsal": row.rehearsal,
+                "private": row.private,
                 "actions": row.actions,
                 "deadlines": row.deadlines,
                 "bindings": row.bindings,
@@ -883,7 +885,16 @@ def _step_run_from(
 
 
 _RUN_FIELDS = frozenset(
-    {"plan_id", "process_version", "identity", "autonomy_level", "rehearsal", "state", "cause"}
+    {
+        "plan_id",
+        "process_version",
+        "identity",
+        "autonomy_level",
+        "rehearsal",
+        "private",
+        "state",
+        "cause",
+    }
 )
 """The fields of a run's document a query may name: the run row's own columns of one value."""
 

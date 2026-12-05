@@ -41,8 +41,8 @@ from taktus.components.reporting.domain.service.catalogue import (
     CatalogueInput,
     catalogue,
 )
-from taktus.components.run.application.service import RunEngine, StartRun
-from taktus.components.run.domain.model import DemandToAccept, Run, RunError
+from taktus.components.run.application.service import AskSteering, RunEngine, StartRun
+from taktus.components.run.domain.model import DemandToAccept, Run, RunError, SteeringKind
 from taktus.ports.clock import Clock, Identifiers
 from taktus.ports.identity import Resolution
 from taktus.ports.ledger import Fact, Ledger
@@ -214,12 +214,29 @@ class AgentSurface:
                     inputs=given,
                     actions=version.autonomy.action_levels,
                     demand_accepted=accept_demand,
+                    private=private,
                 )
             )
         except DemandToAccept:
             raise
         except RunError as error:
             raise StartRefused(str(error)) from error
+
+    async def end_private(self, who: Resolution, run: Run) -> bool:
+        """A private run of the person's that waits — escalated, halted or for a person — is
+        cancelled as the person, so that it waits on nobody (ADR-0325 §7). False where it could
+        not be: no steering is wired, or the run moved on meanwhile."""
+        if not run.private or run.identity != who.identity:
+            return False
+        try:
+            await self._engine.ask_steering(
+                AskSteering(
+                    run_id=run.id, tenant=who.tenant, kind=SteeringKind.CANCEL, actor=who.identity
+                )
+            )
+        except RunError:
+            return False
+        return True
 
     async def demand(self, who: Resolution, process_id: str) -> dict[str, Any] | None:
         """The estimated demand of a run of the process's active version, as `who` would start

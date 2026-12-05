@@ -506,6 +506,8 @@ class StartRun:
     engine's configured margin."""
     rehearsal: bool = False
     """A rehearsal: no outward connector operation acts (ADR-0030)."""
+    private: bool = False
+    """A turn of a person's conversation: the run is seen by no reader (ADR-0325 §7)."""
     run_id: str | None = None
     """The run's identifier when the caller derives it — a trigger's firing does, so that the
     same firing names the same run. A run that exists under it is never created again:
@@ -1186,6 +1188,7 @@ class RunEngine:
             if self._deadlines is None
             else await self._deadlines.declared(command.tenant, command.process_version),
             rehearsal=command.rehearsal,
+            private=command.private,
             bindings=dict(command.bindings),
             skills=await self._pinned(command),
             profile=command.profile,

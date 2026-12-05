@@ -14,15 +14,19 @@ context does not see (ADR-0275 §4). The structure is read once, where the reade
 into `Reader.unseen`; the predicate stays a pure comparison. Roles are received so that the
 views of UC-6.4 can narrow it without a second path.
 
-A conversation is one person's (ADR-0325 §7, UC-1.14). Every turn is a run of the process the
-operator names for the conversation, and that run carries the person's message. The process is
-therefore **private**: no reader sees it, its runs, a count of them or a trace inside them —
+A conversation is one person's (ADR-0325 §7, UC-1.14). Every turn is a run that carries the
+person's message, and no reader sees it, its content, a count of it or a trace inside it —
 whatever the reader's roles, the owner's and an administrator's included. The person reads their
-own turns in the conversation itself, never as runs. The rule is held here, in the predicate
-every path asks, and not in each reader: a reader formed anywhere, with or without the
-structure's `unseen`, is under it. The composition names the private processes once, when it
-wires the instance (`keep_private`); the set is the instance's configuration, as the process's
-name is.
+own turns in the conversation itself, never as runs. Two rules hold it, both here, in the
+predicate every path asks, and not in each reader, so that a reader formed anywhere is under
+them:
+
+- **The run's own mark.** The conversation marks the run private when it starts it
+  (`RunRef.private`). The mark is stored with the run and holds whatever the conversation
+  process is called later.
+- **The private process.** The composition names the conversation process once, when it wires
+  the instance (`keep_private`). That process is not offered, not counted and not drawn, and
+  its runs stored before the mark existed are hidden by it.
 """
 
 from __future__ import annotations
@@ -55,7 +59,7 @@ def _hidden(reader: Reader, process: str) -> bool:
 
 
 def may_see(reader: Reader, run: RunRef) -> bool:
-    return run.tenant == reader.tenant and not _hidden(reader, run.process)
+    return run.tenant == reader.tenant and not run.private and not _hidden(reader, run.process)
 
 
 def may_count(reader: Reader, runs: CountedRuns) -> bool:

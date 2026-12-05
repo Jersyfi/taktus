@@ -1,17 +1,19 @@
 """A conversation is its person's alone: no reader sees a turn's run (ADR-0325 §7, UC-1.14).
 
-Every turn of "Ask Taktus" is a run of the conversation process, and the run carries the
-person's message. A colleague of the same tenant — with an ordinary role, with the owner's role,
-or holding `tenant.administer` — lists runs, reads the turn's run by its id, its steps, the
-origin, explanation and queries of a step, its trace, its spend and its ledger entries; tries to
-share its trace; opens the stream of changes and reads the recent ones; reads the counts of
-Today, the overview and the process; and asks the tools `list_runs` and `get_run` of their own
-agent. Each finds nothing. The person themselves does not see the turn as a run either: they
-see it in their conversation, and the turn still completes.
+Every turn of "Ask Taktus" is a run that carries the person's message. A colleague of the same
+tenant — with an ordinary role, with the owner's role, or holding `tenant.administer` — probes
+every path that shows a run, its content, a count of it or a message about it: the run lists
+and reads, its steps, origin, explanation, queries, spend and ledger entries, the stream and the
+recent changes, Today, the overview, the process page and its spend, the figures and their CSV,
+the views, the value pages, the summary, the operation, the incidents, the alerts, the takeover
+instructions, the catalogue, a role's report, and their own agent's tools; and tries to start
+the conversation process by hand, over HTTP and as a tool. Each finds nothing.
 
-Every probe is first shown to find the turn while the rule is off, so that "finds nothing" is
-the rule's doing and not a probe that could find nothing at all. An ordinary process's run stays
-seen as before.
+Every probe is first shown to find the turn with the rule off — the run unmarked and no process
+private, as the code was before — for each of the three, so that "finds nothing" is the rule's
+doing. The person keeps the turn in their conversation, and does not see it as a run either. An
+escalation of a turn reaches nobody, and a turn that cannot be answered is said as such and
+cancelled, waiting on nobody. An ordinary process's run is seen exactly as before.
 """
 
 from __future__ import annotations
@@ -49,15 +51,19 @@ from taktus.components.process.application.service.register_version import (
     RegisterProcessVersionHandler,
 )
 from taktus.components.process.domain.model import Process, ProcessVersion
+from taktus.components.reporting.application.service import ConfigureChannel
 from taktus.components.reporting.domain.service import visibility
 from taktus.components.run.application.service import ResumeRun, RunEngine
-from taktus.components.run.domain.model import Run, RunState
+from taktus.components.run.domain.model import Cause, Run, RunState, RunSteering
 from taktus.composition.agent_surface import AgentSurface
 from taktus.composition.conversation import ConversationActs
+from taktus.composition.escalations import EscalationWatch
 from taktus.ports.traces import TraceLine
 from taktus.shared.v1 import Command, Plan
 
 from .conftest import TENANT, Services
+from .test_operation import missing
+from .test_step_trace import worked
 
 type Client = tuple[httpx.AsyncClient, Services, str]
 
@@ -68,6 +74,8 @@ PERSON = "idn_ada"
 MESSAGE = "my salary talk with Bea is on Friday"
 """What the person says: what nobody else may read."""
 AT = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+COLLEAGUES = ("idn_bea", "idn_own", "idn_adm")
+"""An ordinary role, the owner's role, and a role holding `tenant.administer`."""
 
 
 @pytest.fixture(autouse=True)
@@ -129,6 +137,7 @@ class Turns:
             telemetry=NoTelemetry(),
             connectors=StaticConnectorPool([("connector.loopback", loopback)]),
             queue=self.queue,
+            steering=MemoryRepository(given.persistence, RunSteering),
         )
         agent = AgentSurface(
             processes=MemoryRepository(given.persistence, Process),
@@ -210,11 +219,27 @@ async def a_turn(http: httpx.AsyncClient, base: str, turns: Turns, key: str) -> 
 
 async def colleagues(given: Services) -> dict[str, str]:
     """Three colleagues of the same tenant: an ordinary role, the owner's role, and a role
-    holding `tenant.administer`; each with the account key handed to them."""
+    holding `tenant.administer`; each with the account key handed to them, each role allowed
+    to start a process from its own agent. The owner's channel is configured, and a report for
+    the ordinary role is set."""
     keys: dict[str, str] = {}
     for name, role in (("idn_bea", "ops"), ("idn_own", "owner"), ("idn_adm", "admin")):
         _, keys[name] = await given.identities.add(TENANT, name, (TENANT,), roles=(role,))
+        await given.identities.grant(TENANT, role, Right.START, by="idn_admin")
     await given.identities.grant(TENANT, "admin", Right.ADMINISTER, by="idn_admin")
+    await given.owner.configure.execute(
+        ConfigureChannel(
+            tenant=TENANT,
+            document={
+                "owner": "idn_own",
+                "named": [],
+                "channel": "channel.repo",
+                "address": "acme/taktus#1",
+                "language": "en",
+            },
+            actor="operator",
+        )
+    )
     return keys
 
 
@@ -264,34 +289,59 @@ async def streamed(
     return named
 
 
+async def rule(given: Services, run: Run, *, on: bool) -> None:
+    """The rule on — the run marked, the process private — or off, as the code was before."""
+    visibility.keep_private((CONVERSATION,) if on else ())
+    async with given.persistence.transaction(TENANT):
+        stored = await given.runs.get(TENANT, run.id)
+        assert stored is not None
+        await given.runs.put(TENANT, stored.model_copy(update={"private": on}))
+
+
 async def found(
-    http: httpx.AsyncClient, base: str, given: Services, name: str, key: str, run: Run
+    http: httpx.AsyncClient,
+    base: str,
+    given: Services,
+    name: str,
+    key: str,
+    run: Run,
+    *,
+    by_process: bool = True,
 ) -> dict[str, bool]:
-    """Whether each reading path shows the identity the run, its content or a count of it."""
+    """Whether each path shows the identity the run, its message, or its process: a run, a
+    count, a figure, a line or a report about it."""
     process = run.process_version.split("@")[0]
     step = "think" if process == CONVERSATION else "one"
     h = bearer(key)
 
+    def names(text: str) -> bool:
+        return run.id in text or MESSAGE in text or (by_process and process in text)
+
     async def ok(path: str) -> bool:
         return (await http.get(f"{base}{path}", headers=h)).status_code == 200
 
-    async def names(path: str, **params: str) -> bool:
+    async def shows(path: str, **params: str) -> bool:
         answer = await http.get(f"{base}{path}", params=params, headers=h)
-        assert answer.status_code in (200, 404), answer.text
-        return answer.status_code == 200 and (run.id in answer.text or process in answer.text)
+        assert answer.status_code < 500, (path, answer.text)
+        return answer.status_code == 200 and names(answer.text)
 
     listed = (await http.get(f"{base}/runs", headers=h)).json()["runs"]
-    by_process = (await http.get(f"{base}/runs", params={"process": process}, headers=h)).json()
-    shared = await http.post(
-        f"{base}/levels/runs/{run.id}/steps/{step}/trace/shares", json={"role": "ops"}, headers=h
-    )
+    of_process = (await http.get(f"{base}/runs", params={"process": process}, headers=h)).json()
     recent = (await http.get(f"{base}/changes/recent", headers=h)).json()["changes"]
+    by_hand = {"conversation": "cnv_by_hand", "message": "started by hand"}
+    started = await http.post(
+        f"{base}/catalogue/{process}/start",
+        json={"inputs": by_hand, "accept_demand": True},
+        headers=h,
+    )
     agent_key = await given.identities.issue_agent_key(TENANT, name)
     agent_runs = (await mcp(http, base, agent_key, "list_runs"))["runs"]
     agent_run = await mcp(http, base, agent_key, "get_run", run_id=run.id)
+    agent_start = await mcp(http, base, agent_key, "start_process", process=process, inputs=by_hand)
+    agent_processes = await mcp(http, base, agent_key, "list_processes")
     seen = {
         "GET /runs": run.id in [r["id"] for r in listed],
-        "GET /runs?process": run.id in [r["id"] for r in by_process["runs"]],
+        "GET /runs?process": run.id in [r["id"] for r in of_process["runs"]],
         "GET /runs/{id}": await ok(f"/runs/{run.id}"),
         "GET /runs/{id}/ledger": await ok(f"/runs/{run.id}/ledger"),
         "GET /runs/{id}/spend": await ok(f"/runs/{run.id}/spend"),
@@ -300,21 +350,35 @@ async def found(
         "GET /levels/origins/{id}/{step}": await ok(f"/levels/origins/{run.id}/{step}"),
         "GET explanation": await ok(f"/levels/runs/{run.id}/steps/{step}/explanation"),
         "GET queries": await ok(f"/levels/runs/{run.id}/steps/{step}/queries"),
-        "GET trace": await ok(f"/levels/runs/{run.id}/steps/{step}/trace"),
-        "POST trace share": shared.status_code == 200,
         "GET /changes/recent": run.id in [c.get("run") for c in recent],
-        "GET /levels/today": await names("/levels/today"),
-        "GET /levels/overview": await names("/levels/overview"),
-        "GET /levels/processes/{id}": await names(f"/levels/processes/{process}"),
+        "GET /levels/today": await shows("/levels/today"),
+        "GET /levels/overview": await shows("/levels/overview"),
+        "GET /levels/processes/{id}": await shows(f"/levels/processes/{process}"),
+        "GET /processes/{id}/spend": await shows(f"/processes/{process}/spend"),
+        "GET /processes/{id}/takeover": await shows(f"/processes/{process}/takeover"),
+        "GET /figures": await shows("/figures"),
+        "GET /figures.csv": await shows("/figures.csv"),
+        "GET /summary": await shows("/summary"),
+        "GET /catalogue": await shows("/catalogue"),
+        "GET /incidents": await shows("/incidents"),
+        "GET /operation": await shows("/operation"),
+        "GET /value/index": await shows("/value/index"),
+        "GET /value/transformation": await shows("/value/transformation"),
+        "GET /value/proposals": await shows("/value/proposals"),
+        "GET /value/knowledge": await shows("/value/knowledge"),
+        "POST /catalogue/{id}/start": started.status_code < 300,
+        "GET /reports/definitions/ops/now": await shows("/reports/definitions/ops/now"),
+        "GET /reports/definitions/owners/now": await shows("/reports/definitions/owners/now"),
         "MCP list_runs": run.id in [r["id"] for r in agent_runs],
         "MCP get_run": not agent_run["error"],
+        "MCP list_processes": names(json.dumps(agent_processes)),
+        "MCP start_process": not agent_start["error"],
     }
-    if process == CONVERSATION:
-        texts = [
-            (await http.get(f"{base}{path}", headers=h)).text
-            for path in (f"/runs/{run.id}", f"/levels/runs/{run.id}", "/runs")
-        ]
-        seen["the message"] = any(MESSAGE in t for t in texts)
+    texts = [
+        (await http.get(f"{base}{path}", headers=h)).text
+        for path in (f"/runs/{run.id}", f"/levels/runs/{run.id}", "/runs")
+    ]
+    seen["the message"] = any(MESSAGE in t for t in texts)
     # Last: each stream ends by replacing the identity's key.
     seen["GET /changes?run"] = run.id in await streamed(http, base, given, name, run, scope="run")
     seen["GET /changes?process"] = run.id in await streamed(
@@ -323,10 +387,36 @@ async def found(
     return seen
 
 
-TRACE = {"GET trace", "POST trace share"}
-"""Only a worker's step has a trace (ADR-0135), and neither process here has one: these two
-probes find nothing with or without the rule. That the rule closes the trace and its sharing
-to every role, the owner's included, is `tests/components/reporting/test_visibility.py`."""
+REPORTS = {"GET /reports/definitions/ops/now", "GET /reports/definitions/owners/now"}
+FIGURES = {"GET /figures", "GET /figures.csv", "GET /summary"}
+UNNAMED = {"GET /operation", "GET /value/knowledge"}
+OWNERS_VALUE = {"GET /value/proposals", "GET /value/transformation"}
+NOT_SHOWN_EVEN_WITHOUT_THE_RULE = {
+    "idn_bea": REPORTS | FIGURES | UNNAMED | OWNERS_VALUE,
+    "idn_own": REPORTS | UNNAMED,
+    "idn_adm": REPORTS | FIGURES | UNNAMED | OWNERS_VALUE,
+}
+"""Probes that show nothing of a turn with or without the rule, kept so that a path that starts
+to show one fails: a role's report counts no run of a process by itself; the figures, their CSV
+and the summary are the owner's view until a view gives them to another role (ADR-0241); the
+operation's line counts incidents without naming them; the knowledge value names no process
+without knowledge; the transformation and the proposals are the owner's value pages."""
+
+
+async def reports_for_roles(http: httpx.AsyncClient, base: str, owner: str) -> None:
+    """A report on request for the ordinary role, and one for the owner's role."""
+    for report, role in (("ops", "ops"), ("owners", "owner")):
+        stored = await http.put(
+            f"{base}/reports/definitions/{report}",
+            json={
+                "reader_role": role,
+                "trigger": "request",
+                "channel": "channel.repo",
+                "address": "acme/taktus#2",
+            },
+            headers=bearer(owner),
+        )
+        assert stored.status_code == 200, stored.text
 
 
 async def test_a_colleague_the_owner_and_an_administrator_find_nothing_of_a_turn(
@@ -336,19 +426,39 @@ async def test_a_colleague_the_owner_and_an_administrator_find_nothing_of_a_turn
     turns = Turns(given)
     person = await turns.setup()
     run = await a_turn(http, base, turns, person)
+    assert run.private, "the conversation marks its run"
     keys = await colleagues(given)
+    await reports_for_roles(http, base, keys["idn_own"])
+    about = missing(process=CONVERSATION).model_copy(update={"run_id": run.id})
+    given.operation.incidents_of[TENANT] = [about]
 
-    visibility.keep_private(())
-    control = await found(http, base, given, "idn_own", keys["idn_own"], run)
-    missed = [path for path, seen in control.items() if not seen]
-    assert missed == sorted(TRACE), f"without the rule the owner finds the turn: {missed}"
-    keys["idn_own"] = await given.identities.issue_key(TENANT, "idn_own")
-
-    visibility.keep_private((CONVERSATION,))
-    for name, key in keys.items():
-        seen = await found(http, base, given, name, key, run)
+    for name in COLLEAGUES:
+        await rule(given, run, on=False)
+        control = await found(http, base, given, name, keys[name], run)
+        keys[name] = await given.identities.issue_key(TENANT, name)
+        await rule(given, run, on=True)
+        seen = await found(http, base, given, name, keys[name], run)
+        keys[name] = await given.identities.issue_key(TENANT, name)
         shown = [path for path, shown in seen.items() if shown]
         assert shown == [], (name, shown)
+        missed = {path for path, seen in control.items() if not seen}
+        assert missed == NOT_SHOWN_EVEN_WITHOUT_THE_RULE[name], (name, sorted(missed))
+
+
+async def test_the_mark_alone_hides_a_turn_whatever_the_process_is_called(
+    client: Client,
+) -> None:
+    """The setting renamed or removed: the marked run stays hidden, by its own mark."""
+    http, given, base = client
+    turns = Turns(given)
+    person = await turns.setup()
+    run = await a_turn(http, base, turns, person)
+    keys = await colleagues(given)
+    visibility.keep_private(())
+    seen = await found(http, base, given, "idn_own", keys["idn_own"], run, by_process=False)
+    # Without the setting the process is an ordinary one: it may be started by hand.
+    shown = [p for p, shown in seen.items() if shown and "start" not in p.lower()]
+    assert shown == [], shown
 
 
 async def test_the_person_has_the_turn_in_their_conversation_and_not_as_a_run(
@@ -358,6 +468,7 @@ async def test_the_person_has_the_turn_in_their_conversation_and_not_as_a_run(
     turns = Turns(given)
     key = await turns.setup()
     run = await a_turn(http, base, turns, key)
+    await colleagues(given)
 
     view = (await http.get(f"{base}/conversation", headers=bearer(key))).json()
     person, taktus = view["turns"]
@@ -368,6 +479,68 @@ async def test_the_person_has_the_turn_in_their_conversation_and_not_as_a_run(
     assert [path for path, shown in seen.items() if shown] == []
 
 
+async def test_a_turn_that_cannot_be_answered_reaches_nobody_and_waits_on_nobody(
+    client: Client,
+) -> None:
+    """The model unreachable: the step would fall back to the owner. The escalation is recorded
+    as not sent, no report reaches the owner's channel or `GET /owner/reports`, the person is
+    told that no answer was formed, and the run is cancelled as its person."""
+    http, given, base = client
+    turns = Turns(given)
+    person = await turns.setup()
+    keys = await colleagues(given)
+    turns.model.unreachable = "the model does not answer"
+    said = await http.post(f"{base}/conversation", json={"text": MESSAGE}, headers=bearer(person))
+    assert said.status_code == 202, said.text
+    run = await turns.executed(said.json()["run"])
+    assert run.state is RunState.ESCALATED and run.private, run
+
+    watch = EscalationWatch(
+        ledger=given.ledger,
+        runs=given.runs,
+        versions=MemoryRepository(given.persistence, ProcessVersion),
+        work=given.persistence,
+        clock=given.clock,
+        channels=given.owner.channel,
+        raising=given.owner.raising,
+        reports=given.owner.queries,
+    )
+    looked = await watch.look(TENANT)
+    assert looked.delivered == ()
+    async with given.persistence.transaction(TENANT):
+        handled = [
+            (e.kind, e.outcome)
+            for e in await given.ledger.entries(TENANT, run.id)
+            if e.kind.startswith("escalation.")
+        ]
+    assert handled == [("escalation.not_sent", "private")]
+    assert given.deliveries.said == [], "nothing reaches the owner's channel"
+    reports = await http.get(f"{base}/owner/reports", headers=bearer(keys["idn_own"]))
+    assert reports.status_code == 200 and run.id not in reports.text
+
+    view = (await http.get(f"{base}/conversation", headers=bearer(person))).json()
+    assert view["turns"][-1]["text"].startswith("No answer was formed")
+    assert view["thinking"] is None
+    async with given.persistence.transaction(TENANT):
+        ended = await given.runs.get(TENANT, run.id)
+    assert ended is not None
+    assert ended.state is RunState.HALTED and ended.cause is Cause.CANCELLED, ended
+
+
+async def test_the_trace_of_a_private_run_is_read_and_shared_by_nobody(client: Client) -> None:
+    """S-09 has no worker step and so no trace: a worker's run, marked private, stands in."""
+    http, given, base = client
+    run = await worked(given)
+    _, owner = await given.identities.add(TENANT, "idn_own", (TENANT,), roles=("owner",))
+    path = f"{base}/levels/runs/{run.id}/steps/w/trace"
+    assert (await http.get(path, headers=bearer(owner))).status_code == 200
+    async with given.persistence.transaction(TENANT):
+        await given.runs.put(TENANT, run.model_copy(update={"private": True}))
+    assert (await http.get(path, headers=bearer(owner))).status_code == 404
+    shared = await http.post(f"{path}/shares", json={"role": "ops"}, headers=bearer(owner))
+    assert shared.status_code == 404
+
+
 async def test_an_ordinary_process_run_is_seen_as_before(client: Client) -> None:
     http, given, base = client
     turns = Turns(given)
@@ -375,15 +548,20 @@ async def test_an_ordinary_process_run_is_seen_as_before(client: Client) -> None
     who = await given.identities.authenticate(person)
     assert who is not None
     run = await turns.executed((await given.agent.start(who, "daily", {}, accept_demand=True)).id)
-    assert run.state is RunState.FINISHED, run
+    assert run.state is RunState.FINISHED and not run.private, run
     keys = await colleagues(given)
+    await reports_for_roles(http, base, keys["idn_own"])
 
-    for name in ("idn_own", "idn_bea"):
+    for name in COLLEAGUES:
         seen = await found(http, base, given, name, keys[name], run)
         keys[name] = await given.identities.issue_key(TENANT, name)
         visibility.keep_private(())
         before = await found(http, base, given, name, keys[name], run)
+        keys[name] = await given.identities.issue_key(TENANT, name)
         visibility.keep_private((CONVERSATION,))
-        assert seen == before, name
-        missed = [path for path, shown in seen.items() if not shown]
-        assert missed == sorted(TRACE), (name, missed)
+        changed = {
+            k
+            for k in seen
+            if k not in ("POST /catalogue/{id}/start", "MCP start_process") and seen[k] != before[k]
+        }
+        assert changed == set(), (name, changed)

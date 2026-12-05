@@ -194,9 +194,11 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
 async def _counted(services: RestServices, reader: Reader) -> dict[str, int]:
     """The runs the reader may count, by state: one count where the runs are stored."""
     async with services.work.transaction(reader.tenant):
-        counted = await services.runs.count(reader.tenant, ("process_version", "state"))
+        counted = await services.runs.count(reader.tenant, ("process_version", "state", "private"))
     by_state: dict[str, int] = {}
-    for (version, state), n in counted.items():
+    for (version, state, private), n in counted.items():
+        if private:  # a turn of a person's conversation is counted by nobody (ADR-0325 §7)
+            continue
         process = str(version).rpartition("@")[0]
         if not visibility.may_see_process(
             reader, ProcessRef(id=process, tenant=reader.tenant)
@@ -219,7 +221,10 @@ async def _failures(services: RestServices, reader: Reader) -> list[Waiting]:
         run_id, version = entry.refs.run_id, entry.refs.process_version
         if run_id is None or version is None or entry.rehearsal:
             continue
-        ref = RunRef(id=run_id, tenant=reader.tenant, process_version=version)
+        async with services.work.transaction(reader.tenant):
+            run = await services.runs.get(reader.tenant, run_id)
+        private = run is not None and run.private
+        ref = RunRef(id=run_id, tenant=reader.tenant, process_version=version, private=private)
         if not visibility.may_see(reader, ref):
             continue
         newest[run_id] = Waiting(

@@ -442,6 +442,10 @@ class Run(Value):
     rehearsal: bool = False
     """A rehearsal (ADR-0030): no outward connector operation acts; each answers with the
     recorded response of an earlier real call, and every ledger entry of the run says so."""
+    private: bool = False
+    """A turn of a person's conversation (ADR-0325 §7): it carries the person's message, and no
+    reader sees the run, its content, its changes or a count of it. Set when the conversation
+    starts the run, and never changed."""
     bindings: Mapping[str, str] = Field(default_factory=dict)
     """Purposes bound to one configured model for this run alone, `{purpose: model.<member>}`:
     a model trial's case run (ADR-0149 §1). A bound purpose's chain is that model and no

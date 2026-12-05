@@ -140,6 +140,11 @@ class Steering:
         """Every run that has not ended and that the reader may see, from the ledger alone."""
         async with self._work.transaction(reader.tenant):
             state = await self._ledger.project(reader.tenant, CurrentWorkProjection())
+            private: set[str] = set()
+            for w in state.values():
+                run = await self._runs.get(reader.tenant, w.run_id)
+                if run is not None and run.private:
+                    private.add(w.run_id)
         return [
             w
             for w in state.values()
@@ -149,6 +154,7 @@ class Steering:
                     id=w.run_id,
                     tenant=reader.tenant,
                     process_version=w.process_version or "unknown@0",
+                    private=w.run_id in private,
                 ),
             )
         ]
@@ -172,7 +178,13 @@ class Steering:
         async with self._work.transaction(reader.tenant):
             run = await self._runs.get(reader.tenant, run_id)
         if run is None or not visibility.may_see(
-            reader, RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+            reader,
+            RunRef(
+                id=run.id,
+                tenant=run.tenant,
+                process_version=run.process_version,
+                private=run.private,
+            ),
         ):
             return Answered("unknown", f"There is no run {run_id} that you may see.")
         missing = await self.missing_right(reader, run)

@@ -10,6 +10,7 @@ organisation's structure still decides that. Every other process is seen as befo
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -73,3 +74,28 @@ def test_only_a_private_process_the_structure_lets_a_person_see_starts_as_their_
     assert not visibility.may_converse(placed, ProcessRef(id=PRIVATE, tenant=TENANT))
     other = Reader(tenant="u", identity="idn_ada")
     assert not visibility.may_converse(other, ProcessRef(id=PRIVATE, tenant=TENANT))
+
+
+def test_the_only_composition_that_serves_a_read_names_the_private_processes_first() -> None:
+    """The private process is module state the composition fills: it fails open only where a
+    composition serves a read without filling it. Only `taktusd`'s `wire` builds the HTTP
+    surface, and it names the private processes before it yields what serves (ADR-0325 §7)."""
+    root = Path(__file__).resolve().parents[3] / "src" / "taktus"
+    building = sorted(
+        str(p.relative_to(root))
+        for p in root.rglob("*.py")
+        if "build_app(" in p.read_text(encoding="utf-8")
+    )
+    assert building == ["adapters/driving/rest/app.py", "composition/daemon.py"]
+    daemon = (root / "composition" / "daemon.py").read_text(encoding="utf-8")
+    wire = daemon[daemon.index("async def wire(") : daemon.index("async def serve(")]
+    assert wire.index("visibility.keep_private(") < wire.index("yield")
+
+
+def test_a_marked_run_is_seen_by_no_reader_whatever_process_is_private() -> None:
+    visibility.keep_private(())
+    marked = RunRef(id="run_3", tenant=TENANT, process_version="renamed@1", private=True)
+    for reader in READERS:
+        assert not visibility.may_see(reader, marked), reader
+        assert not visibility.may_see_trace(reader, marked, shared_with=("ops", "owner"))
+    assert visibility.may_see(READERS[0], marked.model_copy(update={"private": False}))

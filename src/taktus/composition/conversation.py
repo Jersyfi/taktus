@@ -257,7 +257,10 @@ class ConversationActs:
         return found, who
 
     async def _fresh(self, conversation: Conversation) -> Conversation:
-        """The conversation, with a run that ended without answering no longer thinking."""
+        """The conversation, with a run that ended without answering no longer thinking. A turn
+        never waits on another person: a run that escalated, halted or came to wait for a person
+        is said as "no answer was formed" and cancelled as its person, so that nobody else is
+        asked for it (ADR-0325 §7)."""
         if conversation.thinking is None:
             return conversation
         async with self._work.transaction(conversation.tenant):
@@ -271,6 +274,10 @@ class ConversationActs:
             f"No answer was formed: run {conversation.thinking} is {ended}.",
             run=conversation.thinking,
         )
+        if run is not None and run.private and str(run.state) != "finished":
+            who = await self._identities.identity(conversation.tenant, conversation.participant)
+            if who is not None:
+                await self._agent.end_private(who, run)
         return await self._conversations.get(conversation.tenant, conversation.id)
 
     async def _said_in_chat(

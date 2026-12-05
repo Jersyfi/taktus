@@ -273,7 +273,9 @@ class Explanations:
             )
         if run is None or version is None:
             return None
-        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        ref = RunRef(
+            id=run.id, tenant=run.tenant, process_version=run.process_version, private=run.private
+        )
         if not visibility.may_see(reader, ref):
             return None
         step = next((s for s in version.steps if s.id == step_id), None)
@@ -342,7 +344,7 @@ class Explanations:
             parts = []
             for id in wanted:
                 figure = held.get(id)
-                if figure is None or figure["value"] is None:
+                if figure is None or figure.get("value") is None:
                     continue
                 parts.append(f"{id.removeprefix('value.')} {figure['value']:g}")
             lines.append(f"{process}: " + (", ".join(parts) if parts else "no run ended"))

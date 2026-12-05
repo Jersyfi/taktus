@@ -10,7 +10,9 @@ replies — so that each end is answered once, across restarts and instances. Th
 names the run and the entry, so a connector asked twice says it once.
 
 A run whose plan or command the stores no longer hold, and a run of no command — a trigger's, a
-deadline's — is recorded `not_said` too: nobody asked in a channel. A delivery that fails is not
+deadline's — is recorded `not_said` too: nobody asked in a channel. So is a turn of a person's
+conversation: the conversation says its own answer, to its person alone, and the run itself is
+seen by nobody (ADR-0325 §7). A delivery that fails is not
 retried, as no answer in a channel is (`replies.py`).
 
 Only an end of the last `WINDOW` is owed. An end older than that — the history an instance
@@ -31,6 +33,7 @@ from typing import Any
 
 import structlog
 
+from taktus.components.reporting.domain.service import visibility
 from taktus.components.run.domain.model import Run
 from taktus.composition.tenancy import this_round
 from taktus.ports.clock import Clock
@@ -159,7 +162,13 @@ class RunAnswers:
             plan = None if run is None else await self._plans.get(tenant, run.plan_id)
             command = None if plan is None else await self._commands.get(tenant, plan.command_id)
         outcome = "not_said"
-        if run is not None and command is not None and command.reply_to.channel not in NO_REPLY:
+        if (
+            run is not None
+            and command is not None
+            and command.reply_to.channel not in NO_REPLY
+            and not run.private
+            and not visibility.private(run.process_version.rpartition("@")[0])
+        ):
             to = command.reply_to
             delivered = await self._replies.reply(
                 tenant,
