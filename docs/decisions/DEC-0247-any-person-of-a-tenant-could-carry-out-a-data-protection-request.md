@@ -3,7 +3,8 @@
 **Category:** DEFECT
 **Raised in:** the review of the web app's concept (DEC-0245), item N5, while reading
 `src/taktus/adapters/driving/rest/subjects.py`
-**Issue:** opened with the pull request that corrects it, never before: the repository is public
+**Issue:** #708, opened with the pull request that corrects it, never before: the repository is
+public
 
 ## 1. What this is about
 
@@ -26,7 +27,8 @@ needed, so the hole was not seen.
 
 You are not. A fault in what the repository says, and a hole in a gate's coverage, are
 documentation defects, corrected and recorded (ADR-0017, CLAUDE.md §11 point 11). Which right
-closes it follows from DEC-0245, row 14, which you approved.
+closes it follows from DEC-0245, which you approved: "only an administrator carries out a
+data-protection request".
 
 ## 3. What you must decide
 
@@ -37,10 +39,15 @@ Nothing.
 - **The correction.** Every route of `/subjects` and `/evidence` needs a role holding
   `tenant.administer`. The surface asks it as the administrative routes do, by the same
   function, with the same `403` and the same sentence. ADR-0176 gains §10 and its bounds.
+- **They are administrative acts, recorded as such.** The six acts join the inventory of
+  administrative acts (UC-10.2) with their command, operation and page. The three reads — the
+  list, one request, the evidence — now leave `administration.read` naming the reader, and for
+  one request the request; never the subject. An act that changes something was a ledger entry
+  already.
 - **No new right.** `tenant.administer` exists. Nothing is granted at start-up.
-- **The command line is unchanged.** `taktusctl subject` and `taktusctl evidence` act by
+- **The command line asks no role.** `taktusctl subject` and `taktusctl evidence` act by
   holding the instance's state, as every `taktusctl` command does: they are the instance's
-  administrator already.
+  administrator already. Its reads now take `--identity` and leave the same entry.
 - **The MCP surface offers no data-protection tool**, so nothing changes there.
 - **The web app** shows the refusal on the page *Data protection* and on the processing
   evidence, under the page's name, as the other administrative pages do.
@@ -49,7 +56,10 @@ Nothing.
   administrator sees nothing of this tenant. No check was removed or loosened.
 - **Who it affects.** Every instance that serves the web app. A person who prepared or carried
   out a request without the right will be refused from now on. Requests already carried out
-  stay as the ledger recorded them, with who acted.
+  stay as the ledger recorded them, with who acted. On an instance where the people who use
+  *Administration* already hold `tenant.administer`, nothing changes for them. An
+  administrator whose role lacks the right regains access on the instance's machine:
+  `taktusctl identity grant --role <role> --right tenant.administer`.
 
 ## 5. Options
 
@@ -71,6 +81,7 @@ any signed-in person of a tenant prepare, read, carry out and withdraw a request
 evidence.
 **Why it was wrong:** ADR-0176 named no right for them, and the tests of the routes held only
 that a key was needed.
-**What it now says:** every route needs a role holding `tenant.administer` (ADR-0176 §10).
+**What it now says:** every route needs a role holding `tenant.administer` (ADR-0176 §10), and
+each of its acts, reads among them, is an administrative act in the ledger.
 **What changed in substance:** who may act on the HTTP surface; nothing of what a request does.
 **Recorded in:** the pull request that corrects it

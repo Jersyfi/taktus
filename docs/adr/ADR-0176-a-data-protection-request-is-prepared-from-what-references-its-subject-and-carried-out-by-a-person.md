@@ -183,7 +183,8 @@ amendment they asked only that the caller was signed in. Every person of a tenan
 every request, read the subject's holdings, carry out an erasure or an export, and read the
 processing evidence. Rights are a role's, and an act gets the least it needs (UC-7.3, principle
 12). Carrying out a request erases a subject's data or hands it over. That is an act on the whole
-tenant's data, and the right for such an act is `tenant.administer`.
+tenant's data, and the right for such an act is `tenant.administer`. The owner's word is
+DEC-0245: "only an administrator carries out a data-protection request".
 
 So every route — list, prepare, show, confirm, withdraw and the evidence — needs a role holding
 `tenant.administer`. The check is the one the administrative routes ask
@@ -197,9 +198,19 @@ before anyone could answer a request, for a tenant that has one administrator. A
 that wants a data-protection officer who administers nothing else is not served yet; see
 *Where this promise ends*.
 
-The command line is unchanged. It acts by holding the instance's state, as every `taktusctl`
-command does, so it is the instance's administrator already. The MCP surface (ADR-0131) offers
-no data-protection tool.
+The six acts are therefore administrative acts, and they join the inventory of administrative
+acts (ADR-0279, UC-10.2) as `subject.list`, `subject.prepare`, `subject.show`,
+`subject.confirm`, `subject.withdraw` and `subject.evidence`, each with its command, its
+operation and its page. UC-10.2 requires every administrative act to be a ledger entry naming
+who did it. An act that changes something already is one (§7). A read — the list, one request,
+the evidence — now leaves `administration.read`, as every administrative read does, on the HTTP
+surface and on the command line. It names the reader and the act. A read of one request also
+names the request in `subject_request_id`. It never names the subject, and it holds nothing of
+what was read (§7, NTC-0273).
+
+The command line asks no role. It acts by holding the instance's state, as every `taktusctl`
+command does, so it is the instance's administrator already; `--identity` names the reader for
+the ledger. The MCP surface (ADR-0131) offers no data-protection tool.
 
 ## Alternatives
 

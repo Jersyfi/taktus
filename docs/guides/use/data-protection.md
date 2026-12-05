@@ -39,7 +39,8 @@ If anything changed since the request was prepared, the confirmation is refused.
 request and prepare a new one, so that you confirm exactly what you were shown. A request you do
 not want to carry out is withdrawn.
 
-Taktus's records name the request and who acted on it, never the subject.
+Taktus's records name the request and who acted on it, never the subject. Opening the list, a
+request or the evidence is recorded too, with who read it.
 
 ### The processing evidence
 

@@ -111,6 +111,15 @@ BY_HAND_ONLY: dict[str, str] = {
     "(ADR-0138)",
     "backup.list": "a read: it is answered, there is nothing to carry out",
     "instance.health": "a read: it is answered, there is nothing to carry out",
+    "subject.list": "a read: it is answered, there is nothing to carry out",
+    "subject.prepare": "a request is prepared for the person who answers it, who reads its "
+    "holdings at once (ADR-0176 §1)",
+    "subject.show": "a read: it is answered, there is nothing to carry out",
+    "subject.confirm": "a person states that they checked the requester's identity, and "
+    "confirms exactly the holdings they were shown; a plan due later would act on others "
+    "(ADR-0176 §1)",
+    "subject.withdraw": "it ends a request the person was shown; nothing is carried out",
+    "subject.evidence": "a read: it is answered, there is nothing to carry out",
 }
 """Every other act of the inventory, with why a plan does not carry it out (ADR-0296 §1)."""
 

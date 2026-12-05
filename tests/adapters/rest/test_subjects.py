@@ -205,6 +205,12 @@ ROUTES: dict[str, tuple[str, str, Any]] = {
 NOT_ADMIN = "an administrative act needs a role holding tenant.administer"
 
 
+async def recorded(given: Services) -> list[Any]:
+    """The tenant's ledger entries, oldest first."""
+    async with given.persistence.transaction(TENANT):
+        return list(await given.ledger.entries(TENANT))
+
+
 async def refused_or_served(client: Client, who: str) -> tuple[str, str, str]:
     """A prepared erasure, the administrator's key, and the caller's: no role, a role without
     the right, or the administrator."""
@@ -233,14 +239,18 @@ async def refused_or_served(client: Client, who: str) -> tuple[str, str, str]:
 async def test_every_route_refuses_a_person_whose_roles_do_not_hold_the_right(
     client: Client, route: str, who: str
 ) -> None:
-    http, _, base = client
+    http, given, base = client
     request, key, caller = await refused_or_served(client, who)
+    before = await recorded(given)
     method, path, body = ROUTES[route]
     answered = await http.request(
         method, f"{base}{path.format(request=request)}", json=body, headers=bearer(caller)
     )
     assert answered.status_code == 403, answered.text
     assert answered.json()["detail"] == NOT_ADMIN
+    after = await recorded(given)
+    assert len(after) == len(before), "a refused call leaves no entry: nothing read or erased"
+    assert "subject.erased" not in [e.kind for e in after]
     shown = (await http.get(f"{base}/subjects/requests/{request}", headers=bearer(key))).json()
     assert shown["state"] == "prepared", "a refused act changes nothing"
     listed = (await http.get(f"{base}/subjects/requests", headers=bearer(key))).json()
@@ -251,13 +261,22 @@ async def test_every_route_refuses_a_person_whose_roles_do_not_hold_the_right(
 async def test_every_route_serves_a_person_whose_role_holds_the_right(
     client: Client, route: str
 ) -> None:
-    http, _, base = client
+    http, given, base = client
     request, _, caller = await refused_or_served(client, "admin")
+    before = len(await recorded(given))
     method, path, body = ROUTES[route]
     answered = await http.request(
         method, f"{base}{path.format(request=request)}", json=body, headers=bearer(caller)
     )
     assert answered.status_code < 300, answered.text
+    new = (await recorded(given))[before:]
+    assert new, "every act and every read is a ledger entry (UC-10.2 §2)"
+    assert {e.refs.actor for e in new} == {"idn_dpo"}, "naming who did it"
+    assert "cust-1" not in str([e.document() for e in new]), "and never the subject"
+    if route == "show":
+        [read] = new
+        assert (read.kind, read.refs.action) == ("administration.read", "subject.show")
+        assert read.refs.subject_request_id == request, "a read of one request names it"
 
 
 @pytest.mark.parametrize("route", sorted(ROUTES))

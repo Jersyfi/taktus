@@ -27,7 +27,7 @@
 {#if !signedIn}
 	<SignInForm onSignedIn={() => (signedIn = true)} />
 {:else if found}
-	<section aria-labelledby="evidence-title">
+	<section aria-labelledby="evidence-title" data-act="subject.evidence">
 		<p class="eyebrow"><a href={subjectsLink}>Data protection</a> · Processing evidence</p>
 		<h1 id="evidence-title">{evidenceSentence(found)}</h1>
 		<p class="notice" role="note">{found.notice}</p>

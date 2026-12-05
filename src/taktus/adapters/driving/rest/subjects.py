@@ -17,8 +17,9 @@ app rather than on the instance's machine:
 Each needs an account key in `Authorization: Bearer`, or the web app's session, of an identity
 whose roles hold the right `tenant.administer`, asked as the administrative routes ask it
 (ADR-0176 §10). The caller acts as their own identity, which the ledger names; the ledger never
-names the subject. A request of another tenant, or one that does not exist, is answered `404`
-alike.
+names the subject. A read — the list, one request, the evidence — leaves `administration.read`
+naming the act and the reader, and for one request the request (UC-10.2 §2). A request of
+another tenant, or one that does not exist, is answered `404` alike.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from taktus.adapters.driving.inventory import read_recorded
 from taktus.adapters.driving.rest.administration import Authenticated, administering
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
@@ -107,6 +109,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         if isinstance(who, JSONResponse):
             return who
         found = await services.subject_requests.list(who.tenant)
+        await read_recorded(
+            services.ledger, services.work, who.tenant, "subject.list", who.identity
+        )
         return JSONResponse(
             {
                 "requests": [
@@ -161,6 +166,14 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         found = await services.subject_requests.get(who.tenant, request_id)
         if found is None:
             return problem(404, f"no request {request_id!r}")
+        await read_recorded(
+            services.ledger,
+            services.work,
+            who.tenant,
+            "subject.show",
+            who.identity,
+            request=found.id,
+        )
         return JSONResponse(shown(found))
 
     @routes.post(
@@ -222,6 +235,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         if isinstance(who, JSONResponse):
             return who
         found = await services.processing_evidence.evidence(who.tenant)
+        await read_recorded(
+            services.ledger, services.work, who.tenant, "subject.evidence", who.identity
+        )
         return JSONResponse(json.loads(json.dumps(found, ensure_ascii=False, default=str)))
 
     return routes

@@ -6,10 +6,13 @@ changes nothing else. `subject confirm` carries a prepared request out, and only
 `--identity-checked`: the person confirming states that they checked who asked. An erasure
 erases; an access or portability export is written to `--out`, or printed, and Taktus keeps no
 copy; a rectification is recorded as done by the person at the source. `subject withdraw` ends
-a prepared request. `subject list` and `subject show` print what was asked and done.
+a prepared request. `subject list` and `subject show` print what was asked and done; each
+leaves `administration.read` naming the act and `--identity`, and `show` the request, never the
+subject (UC-10.2 §2, ADR-0176 §10).
 
 `evidence` prints what is processed for the tenant, where, by which adapter and kept how long,
-generated from configuration and the ledger. It is not legal advice and says so.
+generated from configuration and the ledger. It is not legal advice and says so. It leaves
+`administration.read` as well.
 
 The command line authenticates by holding the instance's state, as `sources` does; `--identity`
 names who acts, for the ledger.
@@ -27,6 +30,7 @@ from typing import Annotated, Any
 import typer
 
 from taktus.adapters.driving.cli.incident_command import By, StateDir, Tenant
+from taktus.adapters.driving.cli.reads import recorded
 from taktus.adapters.driving.cli.run_command import (
     DEFAULT_STATE_DIR,
     DEFAULT_TENANT,
@@ -110,6 +114,7 @@ def prepare(
 def listing(
     ctx: typer.Context,
     tenant: Tenant = DEFAULT_TENANT,
+    by: By = "operator",
     state_dir: StateDir = Path(DEFAULT_STATE_DIR),
 ) -> None:
     """Every request of the tenant, oldest first: its kind, state and who acted."""
@@ -128,7 +133,9 @@ def listing(
             for r in await requests.list(tenant)
         ]
 
-    _print(_in(ctx, state_dir, act, "subjects"))
+    listed = _in(ctx, state_dir, act, "subjects")
+    recorded(ctx, state_dir, tenant, "subject.list", by)
+    _print(listed)
 
 
 @subject.command("show")
@@ -136,6 +143,7 @@ def show(
     ctx: typer.Context,
     request: Request,
     tenant: Tenant = DEFAULT_TENANT,
+    by: By = "operator",
     state_dir: StateDir = Path(DEFAULT_STATE_DIR),
 ) -> None:
     """One request with its holdings and its outcome."""
@@ -146,7 +154,9 @@ def show(
             raise RequestRefused(f"no request {request!r}")
         return shown(found)
 
-    _print(_in(ctx, state_dir, act, "subjects"))
+    found = _in(ctx, state_dir, act, "subjects")
+    recorded(ctx, state_dir, tenant, "subject.show", by, request=request)
+    _print(found)
 
 
 @subject.command("confirm")
@@ -204,6 +214,7 @@ def withdraw(
 def evidence(
     ctx: typer.Context,
     tenant: Tenant = DEFAULT_TENANT,
+    by: By = "operator",
     state_dir: StateDir = Path(DEFAULT_STATE_DIR),
 ) -> None:
     """Print what is processed for the tenant, where, by which adapter and kept how long,
@@ -212,4 +223,6 @@ def evidence(
     async def act(found: Evidence) -> dict[str, Any]:
         return await found.evidence(tenant)
 
-    _print(_in(ctx, state_dir, act, "evidence"))
+    generated = _in(ctx, state_dir, act, "evidence")
+    recorded(ctx, state_dir, tenant, "subject.evidence", by)
+    _print(generated)
