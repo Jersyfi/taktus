@@ -31,6 +31,7 @@ from taktus.components.run.domain.model.errors import (
     UnknownRun,
     UnknownTakeover,
     UnsupportedWork,
+    demand_in_words,
 )
 from taktus.components.run.domain.model.recorded import RECORDED_KINDS, Led, led_to
 from taktus.components.run.domain.model.run import (
@@ -225,6 +226,7 @@ __all__ = [
     "artifact_references",
     "control_of",
     "deadline_id",
+    "demand_in_words",
     "empty_markers",
     "escalation_steps",
     "led_to",
