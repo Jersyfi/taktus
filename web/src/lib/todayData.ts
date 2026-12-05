@@ -14,7 +14,8 @@ export const WAITS_ON_TODAY = 5;
 
 /** `counts` as the surface answers it (ADR-0318 §1). */
 export interface Counts {
-	/** Decision requests addressed to the reader, open needs, open reports, alerts in effect. */
+	/** Decision requests addressed to the reader, open needs, open reports, alerts in effect, and
+	 * the steps of runs that wait for the reader's answer. */
 	waiting_for_you: number | null;
 	/** Runs working right now, by the run component's definition. */
 	running_now: number | null;
@@ -27,7 +28,7 @@ export interface Counts {
 	open_alerts: number | null;
 }
 
-export type WaitKind = 'decision' | 'need' | 'report' | 'failure' | 'alert';
+export type WaitKind = 'decision' | 'need' | 'report' | 'failure' | 'alert' | 'step';
 
 /** One thing that waits, as the surface lists it (ADR-0318 §2). */
 export interface WaitItem {
@@ -75,7 +76,8 @@ export const KIND_WORD: Record<WaitKind, string> = {
 	need: 'Need',
 	report: 'Report',
 	failure: 'Failure',
-	alert: 'Alert'
+	alert: 'Alert',
+	step: 'Step to answer'
 };
 
 const COUNTS: (keyof Counts)[] = ['waiting_for_you', 'running_now', 'waiting_on_a_person', 'failed_last_24h', 'open_incidents', 'open_alerts'];

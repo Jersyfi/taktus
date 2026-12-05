@@ -266,6 +266,33 @@ ACTS: tuple[Act, ...] = (
         "/administration/update",
         "health",
     ),
+    # A person's answer to a step a run waits for (ADR-0039 as amended, DEC-0245). The command
+    # line answers with `submit --resume RUN --approve STEP` or `--performed STEP`, and rejects
+    # with `run --resume RUN --reject STEP`; the web app with the controls on the run's page.
+    Act(
+        "step.confirm",
+        "confirm a step that waits for you",
+        ("submit",),
+        "post",
+        "/runs/{run_id}/steps/{step_id}/confirm",
+        "runs",
+    ),
+    Act(
+        "step.performed",
+        "report a step performed by hand",
+        ("submit",),
+        "post",
+        "/runs/{run_id}/steps/{step_id}/performed",
+        "runs",
+    ),
+    Act(
+        "step.reject",
+        "reject what a step proposes",
+        ("run",),
+        "post",
+        "/runs/{run_id}/steps/{step_id}/reject",
+        "runs",
+    ),
 )
 
 READS = frozenset(

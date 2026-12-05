@@ -93,7 +93,13 @@ from taktus.components.reporting.domain.service.profiles import RoleIndex, RoleP
 from taktus.components.reporting.domain.service.reports import Composed
 from taktus.components.reporting.domain.service.streams import StreamLanes, StreamMap
 from taktus.components.reporting.domain.service.variants import VariantsView
-from taktus.components.run.application.service import HandBack, SteerStep, TakeOver
+from taktus.components.run.application.service import (
+    Answered,
+    AnswerStep,
+    HandBack,
+    SteerStep,
+    TakeOver,
+)
 from taktus.components.run.domain.model import Run
 from taktus.components.value.application.service import Discoveries, ValueBases
 from taktus.components.value.domain.model import Figure, ValueProposal
@@ -307,6 +313,15 @@ class Takeovers(Protocol):
     async def steer(self, command: SteerStep) -> str:
         """A person's message to a running step, asked on the run's job; its identifier
         (ADR-0156)."""
+        ...
+
+
+class StepAnswers(Protocol):
+    """A person's answer to a step a run waits for, admitted only from the person its wait is
+    addressed to (ADR-0039 as amended): the run engine's."""
+
+    async def answer(self, command: AnswerStep) -> Answered:
+        """Records the answer and hands the run to a runner; a repeat says it was so already."""
         ...
 
 
@@ -898,6 +913,11 @@ class RestServices(Protocol):
     @property
     def takeovers(self) -> Takeovers:
         """A running step taken over and handed back (ADR-0128)."""
+        ...
+
+    @property
+    def step_answers(self) -> StepAnswers:
+        """A person's answer to a step a run waits for (ADR-0039 as amended)."""
         ...
 
     @property

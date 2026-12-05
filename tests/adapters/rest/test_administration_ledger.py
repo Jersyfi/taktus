@@ -31,6 +31,11 @@ ELSEWHERE: dict[str, str] = {
     "test_an_export_imported_into_a_fresh_instance_verifies_there_and_runs_on",
     "adapter.stop": "tests/components/run/test_adapter_stop.py::"
     "test_a_stop_of_one_worker_halts_every_run_it_serves_and_the_others_go_on",
+    "step.confirm": "tests/adapters/rest/test_answering.py::"
+    "test_a_step_is_confirmed_by_the_runs_person_and_run_steer_alone_confirms_nothing",
+    "step.performed": "tests/adapters/rest/test_answering.py::"
+    "test_a_step_for_a_role_is_answered_by_its_holder_and_not_by_the_runs_person",
+    "step.reject": "tests/adapters/rest/test_answering.py::test_a_rejection_halts_the_run",
 }
 """Acts whose entry needs what this world has not — the database, the run engine — each with the
 test that finds it there."""

@@ -114,12 +114,39 @@ ADR-0184. A run a result defect was raised against counts as failed in its proce
 history, whenever the defect was raised; the sentence below on result defects counted "only for
 runs a caller names" no longer holds. A caller may still name further runs.
 
+## Amendment — who answers a waiting step on the HTTP surface and in the web app (2026-12-05)
+
+DEC-0245. A process at level 2 waited for a person, and only the command line could answer it.
+A process built in the web app therefore never finished from the web app.
+
+The HTTP surface now answers a waiting step: `POST /runs/{run}/steps/{step}/confirm`,
+`/performed` and `/reject`. `GET /runs/{run}/waits` lists the steps that wait for the reader, and
+the web app shows a control for those alone. Today and *Waits* list them as well.
+
+One rule says whom a wait is addressed to. A wait that names a role is answered by a person who
+holds that role. A wait that names none is answered by the person on whose behalf the run acts.
+Holding `run.steer` adds nobody: steering a run is not deciding its steps. The list of what waits
+and the gate on the answer use the same rule (`run/domain/service/answering.py`).
+
+The answer is recorded with the person as actor, as before, and the run is handed to a runner
+with a job. The request therefore returns at once. The same answer repeated changes nothing and
+says so. No MCP tool answers a step, so a person's own AI client cannot answer one.
+
+This makes one sentence of *Where this promise ends* false for these surfaces: "Who may confirm a
+step or approve a raise is not checked: any identity the tenant knows may, until rights per role
+exist (UC-7.3)."
+
 ## Where this promise ends
 A level is applied to a step before it starts. A step that started under an earlier rule — an
 existing run's step that was already admitted — is not asked again. Level 4 is applied as level 3
 until `0.6.0` builds it. Levels per risk class are not built: the risk classes are a tenant's
 configuration that does not exist yet. Who may confirm a step or approve a raise is not checked:
-any identity the tenant knows may, until rights per role exist (UC-7.3). The
+any identity the tenant knows may, until rights per role exist (UC-7.3). Since the amendment
+of 2026-12-05 this holds only for the command line and for a raise. The HTTP surface and the web
+app admit an answer to a step only from the person its wait is addressed to. The command line
+answers as the operator who invoked it, unchecked, because it reaches the database directly. The
+answer on the HTTP surface takes no correction of the step's work: `--correct` stays on the
+command line. The
 quality history counts failures from the ledger; result defects are counted only for runs a
 caller names, because nothing records them before `0.5.0`. The maturity threshold holds for the
 adapter the configuration resolves, not for every adapter that could serve the step. A person

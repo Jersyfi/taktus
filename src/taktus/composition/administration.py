@@ -111,6 +111,10 @@ BY_HAND_ONLY: dict[str, str] = {
     "(ADR-0138)",
     "backup.list": "a read: it is answered, there is nothing to carry out",
     "instance.health": "a read: it is answered, there is nothing to carry out",
+    "step.confirm": "a person's own answer to the step that waits for them; a plan answering "
+    "it would put Taktus in the place of that person (ADR-0039)",
+    "step.performed": "a person reports what they did by hand; only that person can say it",
+    "step.reject": "a person's own answer to the step that waits for them (ADR-0039)",
 }
 """Every other act of the inventory, with why a plan does not carry it out (ADR-0296 §1)."""
 

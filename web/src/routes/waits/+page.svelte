@@ -1,7 +1,8 @@
 <!--
 	Everything that waits for the reader, in one list (ADR-0321 §4): the decision requests addressed
-	to them and the open reports, each once, oldest due first. Today shows the first five; a phone's
-	bottom bar leads here. Read through `todayData.ts`, again on every change of the frame's stream.
+	to them, the steps of runs that wait for their answer (ADR-0039 as amended) and the open
+	reports, each once, oldest due first. Today shows the first five; a phone's bottom bar leads
+	here. A step links to its run's page, where the reader answers it. Read through `todayData.ts`, again on every change of the frame's stream.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -65,7 +66,7 @@
 			</ol>
 		{:else}
 			<EmptyState title="Nothing waits for you.">
-				<p>Decision requests addressed to you, open needs and reports, alerts and failures of the last day appear here.</p>
+				<p>Decision requests addressed to you, steps of runs that wait for your answer, open needs and reports, alerts and failures of the last day appear here.</p>
 			</EmptyState>
 		{/if}
 		<!-- The surface lists the five most urgent; every one of a kind is on its own page. -->

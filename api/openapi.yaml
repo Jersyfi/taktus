@@ -1144,11 +1144,12 @@ paths:
         `counts`: what waits for you, how many runs work now, how many wait on a person, how many failed
         in the last 24 hours, the open incidents and the alerts in effect (null where you do not read
         alerts). `waits`: at most five things that wait for you — decision requests, needs, reports, failures,
-        alerts — the most urgent first, then the newest, each with its kind, a one-line title, the route
-        in the web app and since when. `marks`: what the navigation marks — the decision requests, the
-        needs, the levels and corrections, the findings in review, and `GET /operation`''s summary. Read
-        from counts, the open records and the last day of the ledger, never from every run. `ETag` with
-        `If-None-Match` answers `304` when nothing changed (ADR-0318).'
+        alerts, and the steps of runs that wait for your answer — the most urgent first, then the newest,
+        each with its kind, a one-line title, the route in the web app and since when. `marks`: what the
+        navigation marks — the decision requests, the needs, the levels and corrections, the findings
+        in review, and `GET /operation`''s summary. Read from counts, the open records, the runs that
+        wait for a person and the last day of the ledger, never from every run. `ETag` with `If-None-Match`
+        answers `304` when nothing changed (ADR-0318).'
       operationId: today_levels_today_get
       parameters:
       - name: authorization
@@ -5270,6 +5271,233 @@ paths:
             application/problem+json: {}
         '404':
           description: No such run or take-over that you may see.
+          content:
+            application/problem+json: {}
+        '422':
+          description: A parameter does not validate.
+          content:
+            application/problem+json: {}
+  /runs/{run_id}/waits:
+    get:
+      tags:
+      - answering
+      summary: The steps of a run that wait for your answer
+      description: 'Each step of the run that waits for your answer now: its method, the engine''s cause
+        token, the role its wait names (null: the person on whose behalf the run acts), since when, the
+        answers it takes, and the engine''s words for what it waits for. A step addressed to another person
+        or another role is not listed (ADR-0039 as amended).'
+      operationId: waits_runs__run_id__waits_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: The steps that wait for you.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '404':
+          description: No such run or step that you may see.
+          content:
+            application/problem+json: {}
+        '422':
+          description: A parameter does not validate.
+          content:
+            application/problem+json: {}
+  /runs/{run_id}/steps/{step_id}/confirm:
+    post:
+      tags:
+      - answering
+      summary: Confirm a step that waits for you
+      description: 'Confirms a step its run holds at level 2: the step starts once a runner claims the
+        run. Only the person the wait is addressed to may answer: a holder of the role it names, or, where
+        it names none, the person on whose behalf the run acts; `run.steer` adds nobody. The answer is
+        recorded with you as its actor and the run is handed to a runner. The same answer repeated answers
+        `200` with `already: true` and records nothing.'
+      operationId: answer_confirm_runs__run_id__steps__step_id__confirm_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: step_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Step Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: 'Answered so already: nothing was recorded.'
+          content:
+            application/json:
+              schema: {}
+        '202':
+          description: 'Answered: the run''s state and the step''s.'
+        '403':
+          description: The wait is addressed to another person.
+          content:
+            application/problem+json: {}
+        '409':
+          description: 'The step does not wait for this answer: it waits for nothing, was answered otherwise,
+            or takes another answer.'
+          content:
+            application/problem+json: {}
+        '401':
+          description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '404':
+          description: No such run or step that you may see.
+          content:
+            application/problem+json: {}
+        '422':
+          description: A parameter does not validate.
+          content:
+            application/problem+json: {}
+  /runs/{run_id}/steps/{step_id}/performed:
+    post:
+      tags:
+      - answering
+      summary: Report a step performed
+      description: 'Reports that you performed the step by hand: an act Taktus proposed at level 1, a
+        person''s own step, or a step whose model was unsure and fell back to a person. The step ends
+        without Taktus executing it. Only the person the wait is addressed to may answer: a holder of
+        the role it names, or, where it names none, the person on whose behalf the run acts; `run.steer`
+        adds nobody. The answer is recorded with you as its actor and the run is handed to a runner. The
+        same answer repeated answers `200` with `already: true` and records nothing.'
+      operationId: answer_performed_runs__run_id__steps__step_id__performed_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: step_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Step Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: 'Answered so already: nothing was recorded.'
+          content:
+            application/json:
+              schema: {}
+        '202':
+          description: 'Answered: the run''s state and the step''s.'
+        '403':
+          description: The wait is addressed to another person.
+          content:
+            application/problem+json: {}
+        '409':
+          description: 'The step does not wait for this answer: it waits for nothing, was answered otherwise,
+            or takes another answer.'
+          content:
+            application/problem+json: {}
+        '401':
+          description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '404':
+          description: No such run or step that you may see.
+          content:
+            application/problem+json: {}
+        '422':
+          description: A parameter does not validate.
+          content:
+            application/problem+json: {}
+  /runs/{run_id}/steps/{step_id}/reject:
+    post:
+      tags:
+      - answering
+      summary: Reject what a step proposes
+      description: 'Rejects what the step proposes: nothing of it runs, and the run halts with cause `declined`.
+        Resuming the run proposes the step again. Only the person the wait is addressed to may answer:
+        a holder of the role it names, or, where it names none, the person on whose behalf the run acts;
+        `run.steer` adds nobody. The answer is recorded with you as its actor and the run is handed to
+        a runner. The same answer repeated answers `200` with `already: true` and records nothing.'
+      operationId: answer_reject_runs__run_id__steps__step_id__reject_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: step_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Step Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: 'Answered so already: nothing was recorded.'
+          content:
+            application/json:
+              schema: {}
+        '202':
+          description: 'Answered: the run''s state and the step''s.'
+        '403':
+          description: The wait is addressed to another person.
+          content:
+            application/problem+json: {}
+        '409':
+          description: 'The step does not wait for this answer: it waits for nothing, was answered otherwise,
+            or takes another answer.'
+          content:
+            application/problem+json: {}
+        '401':
+          description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '404':
+          description: No such run or step that you may see.
           content:
             application/problem+json: {}
         '422':

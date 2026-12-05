@@ -218,6 +218,8 @@ from taktus.components.run.domain.model import (
     MessageRefused,
     MlWork,
     NoConnector,
+    NotAwaiting,
+    NotYoursToAnswer,
     NoWorker,
     OutsideResidency,
     ParticipantWork,
@@ -268,6 +270,7 @@ from taktus.components.run.domain.model.stop import process_of
 from taktus.components.run.domain.model.work import PREDICT, SKILLS
 from taktus.components.run.domain.service import (
     anchoring,
+    answering,
     autonomy,
     blocked,
     checking,
@@ -597,8 +600,9 @@ class ConfirmSteps:
     run_id: str
     steps: tuple[StepId, ...]
     actor: str
-    """The person who answers. Who may answer is a right per role (UC-7.3); until rights per role
-    exist, any identity the tenant knows may."""
+    """The person who answers. Here the engine does not judge who may: the command line answers
+    as the operator who invoked it. The HTTP surface and the web app answer through `AnswerStep`,
+    which admits only the person the wait is addressed to (ADR-0039 as amended)."""
     tenant: Tenant
     performed: bool = False
     enqueue: bool = False
@@ -609,6 +613,34 @@ class ConfirmSteps:
     rejected: bool = False
     """The person rejects what the steps propose: nothing of them runs, and the run halts with
     cause `declined`. Resuming it proposes them again (ADR-0110)."""
+
+
+@dataclass(frozen=True)
+class AnswerStep:
+    """A person's answer to one step a run waits for, from a surface that names who answers and
+    the roles they hold (ADR-0039 as amended, DEC-0245). The answer is admitted only from the
+    person the wait is addressed to: a holder of the role it names, or, where it names none,
+    the person on whose behalf the run acts (`answering`). The run is always handed to a runner
+    with a job: the surface answers at once and executes nothing."""
+
+    run_id: str
+    step_id: StepId
+    answer: answering.Answer
+    actor: str
+    """The person who answers; the actor of the answer's ledger entry."""
+    roles: frozenset[str]
+    """The roles the person holds, as the surface resolved them."""
+    tenant: Tenant
+
+
+@dataclass(frozen=True)
+class Answered:
+    """What an answer came to: the run and the step as they stand now, and whether the step had
+    been answered so already, in which case nothing was written."""
+
+    run: Run
+    step: StepRun
+    already: bool
 
 
 @dataclass(frozen=True)
@@ -1547,6 +1579,69 @@ class RunEngine:
                 return run
             run = await self._commit(run.to(RunState.RUNNING), "run.resumed", actor=command.actor)
             return await self._execute(run, command.stop_after, span)
+
+    async def answer(self, command: AnswerStep) -> Answered:
+        """A person's answer to one step, admitted only from the person its wait is addressed
+        to, then recorded and handed to a runner (`confirm` with a job). A repeat of an answer
+        the step already had changes nothing and says so; any other answer to a step that does
+        not wait for it is refused, as is one from another person (ADR-0039 as amended)."""
+        async with self._work.transaction(command.tenant):
+            run = await self._runs.get(command.tenant, command.run_id)
+        if run is None:
+            raise UnknownRun(command.run_id)
+        try:
+            step_run = run.step_run(command.step_id)
+        except KeyError:
+            raise UnknownRun(f"run {run.id!r} has no step {command.step_id!r}") from None
+        takes = answering.answers(step_run)
+        if not takes:
+            return await self._answered_already(run, step_run, command)
+        if not answering.may_answer(run, step_run, command.actor, command.roles):
+            role = answering.addressed_role(step_run)
+            raise NotYoursToAnswer(
+                f"step {step_run.step_id!r} waits for a person of the role {role}, which you "
+                "do not hold"
+                if role is not None
+                else f"step {step_run.step_id!r} waits for the person on whose behalf the run "
+                "acts, and the run does not act on yours"
+            )
+        if command.answer not in takes:
+            raise NotAwaiting(
+                f"step {step_run.step_id!r} takes the answers {', '.join(takes)}, not "
+                f"{command.answer}"
+            )
+        run = await self.confirm(
+            ConfirmSteps(
+                run_id=run.id,
+                steps=(step_run.step_id,),
+                actor=command.actor,
+                tenant=command.tenant,
+                performed=command.answer == "performed",
+                rejected=command.answer == "reject",
+                enqueue=True,
+            )
+        )
+        return Answered(run=run, step=run.step_run(step_run.step_id), already=False)
+
+    async def _answered_already(self, run: Run, step_run: StepRun, command: AnswerStep) -> Answered:
+        """The step waits for no answer here. The same answer repeated is what happened: the
+        newest answer the ledger holds for the step is that answer. Anything else is refused."""
+        kinds = set(answering.ANSWERED_AS.values())
+        newest = next(
+            (
+                e
+                for e in reversed(await self._entries(run))
+                if e.kind in kinds and e.refs.step_id == step_run.step_id
+            ),
+            None,
+        )
+        if newest is not None and newest.kind == answering.ANSWERED_AS[command.answer]:
+            return Answered(run=run, step=step_run, already=True)
+        said = f"; its last answer was {newest.kind}" if newest is not None else ""
+        raise NotAwaiting(
+            f"step {step_run.step_id!r} is {step_run.state} and does not wait for a person's "
+            f"answer here{said}"
+        )
 
     def _answer(
         self, run: Run, step_id: StepId, command: ConfirmSteps

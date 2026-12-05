@@ -1,11 +1,13 @@
 """`GET /levels/today`: the start page and the frame in one request (ADR-0318).
 
 The overview, how many things stand where, what waits for the reader as one short list, and the
-marks the navigation shows — read from counts, from the open records and from the last day of
-the ledger, never from a tenant's whole history of runs. Every part is asked through the same
-predicate as the request that reads it on its own: what the reader may not see is absent, not
-counted. The answer carries an `ETag`; a reader that names it in `If-None-Match` receives `304`
-and no body where nothing changed.
+marks the navigation shows — read from counts, from the open records, from the runs that wait
+for a person and from the last day of the ledger, never from a tenant's whole history of runs.
+Every part is asked through the same predicate as the request that reads it on its own: what
+the reader may not see is absent, not counted. A step a run waits for is listed for the person
+its wait is addressed to, by the rule the answer's gate uses (ADR-0039 as amended). The answer
+carries an `ETag`; a reader that names it in `If-None-Match` receives `304` and no body where
+nothing changed.
 """
 
 from __future__ import annotations
@@ -35,7 +37,8 @@ from taktus.components.reporting.domain.model import (
 )
 from taktus.components.reporting.domain.service import visibility
 from taktus.components.reporting.domain.service.today import Waiting, WaitKind, one_line, waits
-from taktus.components.run.domain.model import RunState
+from taktus.components.run.domain.model import Run, RunState
+from taktus.components.run.domain.service import answering
 from taktus.ports.identity import Resolution
 
 type Authenticated = Callable[[RestServices, str | None], Awaitable[Resolution | None]]
@@ -57,11 +60,12 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         "`GET /levels/overview`. `counts`: what waits for you, how many runs work now, how "
         "many wait on a person, how many failed in the last 24 hours, the open incidents and "
         "the alerts in effect (null where you do not read alerts). `waits`: at most five "
-        "things that wait for you — decision requests, needs, reports, failures, alerts — the "
-        "most urgent first, then the newest, each with its kind, a one-line title, the route "
-        "in the web app and since when. `marks`: what the navigation marks — the decision "
-        "requests, the needs, the levels and corrections, the findings in review, and "
-        "`GET /operation`'s summary. Read from counts, the open records and the last day of "
+        "things that wait for you — decision requests, needs, reports, failures, alerts, and "
+        "the steps of runs that wait for your answer — the most urgent first, then the "
+        "newest, each with its kind, a one-line title, the route in the web app and since "
+        "when. `marks`: what the navigation marks — the decision requests, the needs, the "
+        "levels and corrections, the findings in review, and `GET /operation`'s summary. Read "
+        "from counts, the open records, the runs that wait for a person and the last day of "
         "the ledger, never from every run. `ETag` with `If-None-Match` answers `304` when "
         "nothing changed (ADR-0318).",
         responses={
@@ -162,12 +166,18 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
         for a in in_effect
     ]
     found += failures
+    steps = await _steps(services, reader)
+    found += steps
     counted = await _counted(services, reader)
     running_now = sum(area.working for area in overview.areas)
     return {
         "overview": overview.document(),
         "counts": {
-            "waiting_for_you": len(addressed) + len(needs) + len(asked) + len(in_effect),
+            "waiting_for_you": len(addressed)
+            + len(needs)
+            + len(asked)
+            + len(in_effect)
+            + len(steps),
             "running_now": running_now,
             "waiting_on_a_person": counted.get(str(RunState.WAITING_HUMAN), 0),
             "failed_last_24h": len(failures),
@@ -206,6 +216,43 @@ async def _counted(services: RestServices, reader: Reader) -> dict[str, int]:
             continue
         by_state[str(state)] = by_state.get(str(state), 0) + n
     return by_state
+
+
+ASKED: dict[answering.Answer, str] = {
+    "confirm": "Confirm",
+    "performed": "Perform and report",
+}
+"""How a step's title starts, by the first answer it takes: to confirm, or to perform."""
+
+
+async def _steps(services: RestServices, reader: Reader) -> list[Waiting]:
+    """Each step a run waits for that is addressed to the reader, by the rule the answer's gate
+    uses (ADR-0039 as amended). Read from the runs that wait for a person, never from every run;
+    a run the reader may not see is left out."""
+    async with services.work.transaction(reader.tenant):
+        waiting: list[Run] = list(
+            await services.runs.having(reader.tenant, "state", RunState.WAITING_HUMAN.value)
+        )
+    found: list[Waiting] = []
+    for run in waiting:
+        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        if not visibility.may_see(reader, ref):
+            continue
+        for step in answering.waiting_for(run, reader.identity, reader.roles):
+            first = answering.answers(step)[0]
+            rehearsal = "Rehearsal: " if run.rehearsal else ""
+            found.append(
+                Waiting(
+                    kind=WaitKind.STEP,
+                    title=one_line(
+                        f"{rehearsal}{ASKED.get(first, 'Answer')} step {step.step_id} of run "
+                        f"{run.id} ({run.process_version})"
+                    ),
+                    link=f"#/runs/{run.id}/steps/{step.step_id}",
+                    since=step.block.since if step.block is not None else run.updated_at,
+                )
+            )
+    return found
 
 
 async def _failures(services: RestServices, reader: Reader) -> list[Waiting]:

@@ -2,6 +2,8 @@
 	The run level of one run, live (UC-6.10, ADR-0063). It follows the run's stream of changes
 	and reads the level again whenever one arrives; the stream's first event, its snapshot,
 	triggers the first read, so that no change falls between reading and following (ADR-0055 §6).
+	A step that waits for the reader is answered here — confirmed, reported performed or rejected —
+	with the controls the surface says this reader may use (ADR-0039 as amended, DEC-0245).
 	A running worker step can be taken over here, and its result handed back (UC-4.19, ADR-0128):
 	the page sends the ask and the result, reads the state of every held take-over, and shows
 	what the level says of each. A running worker step can be sent a message (ADR-0156). Below it, the trace inside each worker step: what its worker
@@ -12,6 +14,8 @@
 <script lang="ts">
 	import { frame } from './frame.svelte';
 	import { failed, surface } from './api';
+	import AnswerPanel from './AnswerPanel.svelte';
+	import { answerStep, readWaits, saidOf, type Said, type StepAnswer, type WaitingStep } from './answering';
 	import EmptyState from './EmptyState.svelte';
 	import ErrorState from './ErrorState.svelte';
 	import Skeleton from './Skeleton.svelte';
@@ -39,6 +43,9 @@
 	let busy = $state(false);
 	let steered: string | null = $state(null);
 	let now = $state(new Date());
+	let waits: WaitingStep[] = $state([]);
+	let said: Record<string, Said> = $state({});
+	let answering: string | null = $state(null);
 
 	let {
 		runId,
@@ -65,6 +72,7 @@
 				level = found;
 				absent = false;
 				problem = null;
+				void rereadWaits();
 			},
 			onAbsent: () => {
 				absent = true;
@@ -96,6 +104,26 @@
 			});
 		}
 	});
+
+	// What waits for this reader: read again whenever the run level changed.
+	async function rereadWaits() {
+		const found = await readWaits(base(), runId);
+		if (found.ok) waits = found.body.steps;
+		else if (found.problem.status === 401) signedIn = false;
+		else waits = [];
+	}
+
+	async function answer(step: string, given: StepAnswer) {
+		answering = step;
+		const result = await answerStep(base(), runId, step, given);
+		answering = null;
+		if (!result.ok && result.problem.status === 401) {
+			signedIn = false;
+			return;
+		}
+		said = { ...said, [step]: saidOf(given, result) };
+		await rereadWaits();
+	}
 
 	async function takeOver(step: string) {
 		busy = true;
@@ -138,6 +166,7 @@
 	{@const shown = level}
 	<RunView level={shown} motionAllowed={motion.allowed}>
 		{#snippet acts()}
+			<AnswerPanel steps={waits} {said} busy={answering} onAnswer={answer} />
 			<TakeoverPanel level={shown} {asked} {states} {message} {busy} {now} onTakeOver={takeOver} onHandBack={giveBack} />
 			<SteeringPanel level={shown} said={steered} {busy} onSend={steer} />
 			<TracePanel level={shown} base={base()} {named} motionAllowed={motion.allowed} onRefused={() => (signedIn = false)} />

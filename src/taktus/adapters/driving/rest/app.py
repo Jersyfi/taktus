@@ -19,7 +19,8 @@ the operator opened it (ADR-0118), and each process's level with its correction 
 instance's own findings with their review (ADR-0122), the reads of what keeps the operation
 running — incidents, alerts, the backup, signals (ADR-0121), and the web app's sign-in, which
 exchanges an account key once for a session cookie accepted wherever the key is (ADR-0119), and
-a running step taken over by a person and its result handed back (ADR-0128), and the agent key a
+a running step taken over by a person and its result handed back (ADR-0128), a waiting step
+answered by the person its wait is addressed to (ADR-0039 as amended), and the agent key a
 person creates for their own agent, and the gallery a person chooses a first process from
 (ADR-0136), and the register of what acts for a tenant with its stop, what depends on an
 adapter or a result, and how a process really runs (ADR-0147). The same role serves MCP at
@@ -56,6 +57,7 @@ from taktus.adapters.driving.rest import (
     acting,
     administration,
     agent_surface,
+    answering,
     autonomy,
     catalogue,
     chains,
@@ -207,6 +209,7 @@ def build_app(
         app.include_router(review.router(services, _authenticated), prefix=base)
         app.include_router(autonomy.router(services, _authenticated), prefix=base)
         app.include_router(takeover.router(services, _authenticated), prefix=base)
+        app.include_router(answering.router(services, _authenticated), prefix=base)
         app.include_router(takeover_instructions.router(services, _authenticated), prefix=base)
         app.include_router(stages.router(services, _authenticated), prefix=base)
         app.include_router(steering.router(services, _authenticated), prefix=base)
