@@ -3,7 +3,8 @@
 **Status:** accepted · extends ADR-0006 (the content-free ledger), ADR-0021 (provenance),
 ADR-0130 (the case scope names a subject), ADR-0135 (the trace and its retention), ADR-0147
 (the register of what acts) and ADR-0165 (the object store) · issue #657, UC-11.2, roadmap
-`1.0.0`
+`1.0.0` · amended by DEC-0247 (§10: on the HTTP surface every act and read needs the right
+`tenant.administer`)
 
 ## Context
 
@@ -38,7 +39,8 @@ its kind (`access`, `rectification`, `erasure`, `portability`), its subject, its
 holdings found when it was prepared. Its states are `prepared`, `carried_out` and `withdrawn`.
 
 *Preparing* finds the holdings (§2) and stores the request. It changes nothing else. Anyone the
-surface admits may prepare: a person, or a step of a process that serves such requests.
+surface admits may prepare: a person, or a step of a process that serves such requests. Which
+person the HTTP surface admits is §10.
 
 *Confirming* carries the request out. It names the person who confirms, and that person states
 that they checked the requester's identity. A confirmation without the statement is refused. So
@@ -173,6 +175,32 @@ and stores nothing; the composition gathers the facts.
 - Surface: `taktusctl subject` (`prepare`, `list`, `show`, `confirm`, `withdraw`) and
   `taktusctl evidence`.
 
+### 10. On the HTTP surface, a person holding `tenant.administer`
+
+*Amended 2026-12-05 (DEC-0247).* The HTTP surface serves the same acts to the web app:
+`/subjects/requests` with its confirmation and withdrawal, and `/evidence`. Until this
+amendment they asked only that the caller was signed in. Every person of a tenant could then list
+every request, read the subject's holdings, carry out an erasure or an export, and read the
+processing evidence. Rights are a role's, and an act gets the least it needs (UC-7.3, principle
+12). Carrying out a request erases a subject's data or hands it over. That is an act on the whole
+tenant's data, and the right for such an act is `tenant.administer`.
+
+So every route — list, prepare, show, confirm, withdraw and the evidence — needs a role holding
+`tenant.administer`. The check is the one the administrative routes ask
+(`rest/administration.py`, `administering`): `401` without an identity, and `403` with the
+sentence *an administrative act needs a role holding tenant.administer* without the right. A
+refused call changes nothing and reads nothing. Reads are gated as well as acts: a request names
+its subject, and its holdings say where the subject's data is.
+
+No new right is made. A dedicated right for data protection would be one more right to grant
+before anyone could answer a request, for a tenant that has one administrator. An organisation
+that wants a data-protection officer who administers nothing else is not served yet; see
+*Where this promise ends*.
+
+The command line is unchanged. It acts by holding the instance's state, as every `taktusctl`
+command does, so it is the instance's administrator already. The MCP surface (ADR-0131) offers
+no data-protection tool.
+
 ## Alternatives
 
 - **Searching the content for the identifier.** It would read every object and every run, would
@@ -231,3 +259,11 @@ and stores nothing; the composition gathers the facts.
   last year on an adapter since removed appears in the ledger's counts, not in the register.
 - **Not legal advice.** Taktus does not judge a request's lawfulness, an exemption or a
   deadline, and the evidence is not legally reviewed.
+- **One right for every administrative act** (§10). A role that may answer data-protection
+  requests may also add identities and grant rights. Separating the two needs a right of its
+  own, which this amendment does not make.
+- **The right is asked at the HTTP surface.** The command line acts as the instance's
+  administrator and asks no role. A step of a process that prepares a request (§1) is not
+  built; when it is, its own decision says what admits it.
+- **The identity check stays the person's statement** (§1). Holding the right says who may
+  confirm; it does not prove that they checked who asked.

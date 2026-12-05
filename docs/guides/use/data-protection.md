@@ -4,6 +4,14 @@ A person whose data Taktus has processed may ask what is held of them, ask for a
 it to be corrected, or ask for it to be erased. This part shows how such a request is answered.
 The person who asks is called the **subject**.
 
+### Who may do this
+
+Only a person whose role holds the right `tenant.administer` may open *Data protection*,
+prepare, carry out or withdraw a request, or read the processing evidence. Anyone else sees the
+page's name and the sentence *An administrative act needs a role holding tenant.administer.*
+An administrator grants the right to a role under *Administration* (see
+[Organising](../administration/organising.md)).
+
 ### Preparing a request
 
 Open *Data protection* in the web app. Choose the kind of request — access, rectification,

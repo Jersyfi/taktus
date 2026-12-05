@@ -1,7 +1,8 @@
 <!--
 	The processing evidence (ADR-0176 §8): `GET /evidence`, read once on opening. Generated from the
 	register of what acts, the tenant's declarations, its trace retention and the ledger; the page
-	shows its notice first, because it is not legally reviewed.
+	shows its notice first, because it is not legally reviewed. It needs a role holding
+	tenant.administer (ADR-0176 §10); anyone else is told so.
 -->
 <script lang="ts">
 	import Unavailable from '../../../lib/Unavailable.svelte';
