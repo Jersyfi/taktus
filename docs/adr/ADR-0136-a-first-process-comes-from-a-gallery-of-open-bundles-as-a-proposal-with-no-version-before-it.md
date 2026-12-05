@@ -1,6 +1,6 @@
 # ADR-0136 — A first process comes from a gallery of open bundles, as a proposal with no version before it
 
-**Status:** accepted · extends ADR-0091 (proposal, rehearsal, commissioning), ADR-0030 (the rehearsal), ADR-0026 (the autonomy statement) and ADR-0104 (tenants) · issue #405, UC-10.4
+**Status:** accepted · extends ADR-0091 (proposal, rehearsal, commissioning), ADR-0030 (the rehearsal), ADR-0026 (the autonomy statement) and ADR-0104 (tenants) · issue #405, UC-10.4 · §6 amended 2026-12-05 (DEC-0245): the first person holds the roles `owner` and `administrator`, and the key is printed only where a person reads it
 
 ## Context
 
@@ -103,9 +103,18 @@ one.
 1. the secrets and the image build, as `make up` does;
 2. the two containers, until the instance answers that it is ready;
 3. `taktusctl first start`. On an instance that serves no tenant other than `default`, it
-   creates a tenant and the identity `idn_admin` in it, and prints the account key once, with
-   the web app's address. On an instance that serves another tenant already, it creates
-   nothing and says so.
+   creates a tenant and the identity `idn_admin` in it. That identity holds the roles `owner`
+   and `administrator`. The role `administrator` is granted `tenant.administer`,
+   `structure.shape`, `project.company` and `run.steer`, so that the person who installed can
+   administer the tenant in the web app at once. Each grant is a ledger entry, as
+   `taktusctl identity grant` writes one. The three rights of a process (`process.create`,
+   `process.approve`, `autonomy.set`) are not granted: once a role holds one, registration asks
+   every person of the tenant for them (ADR-0257 §2). The command prints the account key once,
+   with the web app's address, where its output is a terminal or `--show-key` asks for it.
+   Otherwise it says how to issue a new key, so that the key never reaches a file the output
+   was sent to. `make start` asks for the key where its own output is a terminal, or where it is
+   given `--show-key`. On an instance that serves another tenant already, the command creates
+   and grants nothing and says so.
 4. The clock. The command waits until the tenant's first rehearsal of a proposal has finished,
    reading it with `taktusctl first rehearsal` every five seconds. It then prints the time
    since step 1 started, and the time of each stage.
@@ -181,6 +190,19 @@ and §4.
 `taktusctl first start` creates the first tenant once. It does not undo anything, and it does
 not tell a person's first tenant from an operator's. Its account key is shown once in the
 terminal, as `taktusctl identity add` shows one.
+
+The first person's roles are given only when `first start` creates the tenant. A tenant that
+exists, created before this amendment or by `taktusctl tenant create`, is not changed: its
+roles are given with `taktusctl identity roles` and `taktusctl identity grant`. The tenant, the
+identity and each grant are written one after the other, not as one transaction. Where the
+command fails between them, a second run creates nothing, and the missing grant is given by
+hand. The role `owner` is not the owner's seat: the pages *Needs*, *Findings*, *Alerts* and
+*Backup* still follow the owner-facing channel (ADR-0045), which `first start` does not
+configure. The role `owner` is granted no right of an agent (`agent.*`); the person's own agent
+reads, and acts only after a grant. The key carries what the two roles carry. Whoever reads the
+terminal where it was printed holds the tenant's administration until the key is replaced with
+`taktusctl identity key`. A terminal's scrollback is the person's own; the command does not
+clear it.
 
 The measurement with a person is the person's, reported in the repository. The script records
 the time; it does not observe the person, and the report names nobody (principle 14).

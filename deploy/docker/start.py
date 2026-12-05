@@ -4,7 +4,9 @@ rehearsed process (UC-10.4, ADR-0136 §6).
 
 It writes the secrets and builds the image as `make up` does, starts the two containers until
 the instance is ready, and runs `taktusctl first start`, which creates the first tenant and its
-administrator and prints the account key once. Then it keeps a clock: every five seconds it
+first person, who holds the roles `owner` and `administrator`. The account key is printed once,
+where this command's output is a terminal or `--show-key` asks for it, so that it never reaches
+a file the output was sent to by default. Then it keeps a clock: every five seconds it
 asks `taktusctl first rehearsal` whether the tenant's first rehearsal has finished. When it has,
 it prints the time since this command started, stage by stage, and writes what it measured to
 `deploy/docker/first-process.json` (git ignores it). Ctrl-C stops the clock; Taktus keeps
@@ -83,6 +85,33 @@ class Install:
         return self.run(
             *self.compose, "exec", "-T", "taktus", "taktusctl", *arguments, capture=True
         )
+
+
+KEY_LINE = "Your account key, shown once — keep it like a password: "
+"""How `taktusctl first start` begins the key's line (`first_command.KEY_LINE`)."""
+
+
+def shows_key(asked: bool) -> bool:
+    """Whether the account key is printed: where the output is a person's terminal, or where
+    the caller asked for it. Shared with the cluster's `deploy/k8s/start.py` (ADR-0228)."""
+    return asked or sys.stdout.isatty()
+
+
+def first_start(
+    taktusctl: Callable[..., subprocess.CompletedProcess[str]],
+    name: str,
+    address: str,
+    *,
+    show_key: bool,
+) -> tuple[subprocess.CompletedProcess[str], str, list[str]]:
+    """`taktusctl first start`, asked for the key only where it is shown. The answer, the
+    tenant it names, and the lines to print, never a key's line where none is shown."""
+    asked = ["--show-key"] if show_key else []
+    made = taktusctl("first", "start", "--name", name, "--address", address, *asked)
+    lines = made.stdout.splitlines()
+    tenant = lines[0].removeprefix("tenant ").strip() if lines else ""
+    told = [line for line in lines[1:] if show_key or not line.startswith(KEY_LINE)]
+    return made, tenant, told
 
 
 def stage(name: str, result: subprocess.CompletedProcess[str]) -> None:
@@ -166,6 +195,11 @@ def main() -> int:
     parser.add_argument("--record", default=str(RECORD), help="where the measurement is written")
     parser.add_argument("--give-up-after", type=float, default=None, help="seconds; none: wait")
     parser.add_argument(
+        "--show-key",
+        action="store_true",
+        help="print the account key even where the output is not a terminal",
+    )
+    parser.add_argument(
         "--no-cache",
         action="store_true",
         help="build as on a new machine: pull the base images, use no cached layer",
@@ -194,12 +228,12 @@ def main() -> int:
     marks["image_built"] = now()
     stage("starting the containers", install.run(*install.compose, "up", "--detach", "--wait"))
     marks["ready"] = now()
-    made = install.taktusctl("first", "start", "--name", options.name, "--address", address)
+    made, tenant, lines = first_start(
+        install.taktusctl, options.name, address, show_key=shows_key(options.show_key)
+    )
     stage("creating the first tenant", made)
     marks["tenant_ready"] = now()
-    lines = made.stdout.splitlines()
-    tenant = lines[0].removeprefix("tenant ").strip() if lines else ""
-    print("\n".join(lines[1:]))
+    print("\n".join(lines))
     print(
         "\nIn the web app, open the gallery, choose a first process and rehearse it. The clock "
         "runs until that rehearsal has finished. Ctrl-C stops the clock; Taktus keeps running."

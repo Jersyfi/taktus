@@ -18,9 +18,9 @@ model price list into a new price table version, a file, and lists what it could
 (#327). `identity`
 adds identities, sets their roles, and lists and revokes the links of channel accounts
 (ADR-0040). `tenant` creates, renames and lists the instance's tenants; Taktus generates each
-identifier (ADR-0104). `first start` creates a new instance's first tenant and its administrator,
-once, and `first rehearsal` says when its first rehearsal finished (ADR-0136). `anchors`
-configures and shows a tenant's anchors (ADR-0042). `findings`
+identifier (ADR-0104). `first start` creates a new instance's first tenant and its first person,
+owner and administrator, once, and `first rehearsal` says when its first rehearsal finished
+(ADR-0136). `anchors` configures and shows a tenant's anchors (ADR-0042). `findings`
 shows what the instance met that the product lacks, ready to send by hand, and `findings report`
 sends a report a person wrote, once it is checked, shown and confirmed (UC-6.12, ADR-0112).
 `owner-channel` configures and shows where what is needed from the owner reaches them

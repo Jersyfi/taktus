@@ -7,9 +7,10 @@
 # install's own clock records the time. The script fails where the rehearsal did not finish, or
 # where the time was more than ten minutes.
 #
-# The account key never reaches the output: the install's output goes to a file in a directory
-# only this user may read, removed at the end. The containers are stopped at the end; their
-# volumes stay, as every volume does (CLAUDE.md §9), under the project's name.
+# The account key never reaches the output: the install is asked for it with `--show-key`, and
+# its output goes to a file in a directory only this user may read, removed at the end. The
+# containers are stopped at the end; their volumes stay, as every volume does (CLAUDE.md §9),
+# under the project's name.
 #
 # TAKTUS_FIRST_NO_CACHE=1 builds the image as on a new machine: the base images pulled and no
 # cached layer used. A runner of the nightly ring is a new machine either way.
@@ -34,7 +35,7 @@ say "1. installing from nothing as project ${project} on port ${port}, with the 
 fresh=()
 [ "${TAKTUS_FIRST_NO_CACHE:-}" = 1 ] && fresh=(--no-cache)
 python3 deploy/docker/start.py --project "$project" --port "$port" --name "Verification" \
-    --record "$work/record.json" --give-up-after 900 ${fresh[@]+"${fresh[@]}"} >"$work/install.out" 2>&1 &
+    --record "$work/record.json" --give-up-after 900 --show-key ${fresh[@]+"${fresh[@]}"} >"$work/install.out" 2>&1 &
 install=$!
 
 say "2. the account key the install printed"

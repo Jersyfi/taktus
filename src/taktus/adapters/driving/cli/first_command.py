@@ -1,10 +1,15 @@
 """`taktusctl first`: the first start of a new instance, and its clock (UC-10.4, ADR-0136 §6).
 
 `start` makes a new instance usable from the web app alone. On an instance that serves no
-tenant but `default`, it creates a tenant and the identity `idn_admin` in it, and prints the
-account key once, with the web app's address. On an instance that serves another tenant
-already, it creates nothing, and names the oldest such tenant. `make start` runs it after the
-instance is ready, so that a person new to Taktus types no further command.
+tenant but `default`, it creates a tenant and the identity `idn_admin` in it. That first person
+holds the roles `owner` and `administrator`, and the role `administrator` is granted the rights
+an administrator needs in the web app (ADR-0136 §6, DEC-0245). The three rights of a process are
+not granted: holding one would change registration for every other person of the tenant
+(ADR-0257 §2). The account key is printed once, with the web app's address, where the output is
+a terminal or the caller asked for it with `--show-key`; it never reaches a file by default. On
+an instance that serves another tenant already, it creates and grants nothing, and names the
+oldest such tenant. `make start` runs it after the instance is ready, so that a person new to
+Taktus types no further command.
 
 `rehearsal` prints, as one JSON object, when the tenant's first rehearsal of a proposal started
 and when the first one finished, from the runs' own records; `null` for what has not happened
@@ -19,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -32,12 +38,30 @@ from taktus.adapters.driving.cli.run_command import (
 )
 from taktus.adapters.driving.cli.wiring import NotOperable, Services, Wiring
 from taktus.components.identity.application.service import IdentityError, TenantError
+from taktus.components.identity.domain.model import Right
 from taktus.components.run.domain.model import RunState
 
 first = typer.Typer(help="The first start of a new instance.", no_args_is_help=True)
 
 ADMINISTRATOR = "idn_admin"
 """The identity `start` adds: the name the installation guide uses."""
+
+OWNER = "owner"
+"""The role the product addresses the tenant's own decisions to (ADR-0042)."""
+ADMINISTRATOR_ROLE = "administrator"
+"""The role that administers the tenant in the web app (organising.md)."""
+ADMINISTRATOR_RIGHTS = (
+    Right.ADMINISTER,
+    Right.SHAPE_STRUCTURE,
+    Right.COMPANY_PROJECT,
+    Right.STEER_RUN,
+)
+"""What an administrator needs in the web app: identities, keys, roles and rights; the
+structure; a project for the whole company; pausing or cancelling any run. Never one of the three
+rights of a process, which are asked for once any role holds one (ADR-0257 §2)."""
+
+KEY_LINE = "Your account key, shown once — keep it like a password: "
+"""How the key's line begins; `make start` and its verification read it."""
 
 StateDir = Annotated[
     Path,
@@ -70,28 +94,53 @@ def start(
         str,
         typer.Option("--address", help="The web app's address, as the person opens it."),
     ] = "http://localhost:8080/app/",
+    show_key: Annotated[
+        bool,
+        typer.Option(
+            "--show-key",
+            help="Print the account key even where the output is not a terminal.",
+        ),
+    ] = False,
     state_dir: StateDir = Path(DEFAULT_STATE_DIR),
 ) -> None:
-    """Create the first tenant and its administrator, once, and print how to sign in."""
+    """Create the first tenant and its first person, owner and administrator, once, and print
+    how to sign in."""
 
     async def act(services: Services) -> tuple[str, str | None]:
         served = [t for t in await services.tenants.every() if t.id != DEFAULT_TENANT]
         if served:
             return served[0].id, None
         created = await services.tenants.create(name)
-        _, key = await services.identities.add(created.id, ADMINISTRATOR, (created.id,))
+        _, key = await services.identities.add(
+            created.id, ADMINISTRATOR, (created.id,), roles=(OWNER, ADMINISTRATOR_ROLE)
+        )
+        for right in ADMINISTRATOR_RIGHTS:
+            await services.identities.grant(created.id, ADMINISTRATOR_ROLE, right, by=ADMINISTRATOR)
         return created.id, key
 
     tenant, key = _with(ctx, state_dir, act)
     typer.echo(f"tenant {tenant}")
+    renewed = f"taktusctl identity key {ADMINISTRATOR} --tenant {tenant}"
     if key is None:
         typer.echo(
             f"This instance serves a tenant already; nothing was created. A new key for "
-            f"{ADMINISTRATOR}: taktusctl identity key {ADMINISTRATOR} --tenant {tenant}"
+            f"{ADMINISTRATOR}: {renewed}"
         )
         return
-    typer.echo(f"Your account key, shown once — keep it like a password: {key}")
-    typer.echo(f"Open {address} in your browser and sign in with it.")
+    if show_key or sys.stdout.isatty():
+        typer.echo(f"{KEY_LINE}{key}")
+        typer.echo(f"Open {address} in your browser and sign in with it.")
+    else:
+        typer.echo(
+            f"Your account key is not shown: this output is not a terminal. In a terminal, "
+            f"{renewed} issues a new one."
+        )
+        typer.echo(f"Open {address} in your browser and sign in with that key.")
+    typer.echo(
+        f"You are this organisation's {OWNER} and its {ADMINISTRATOR_ROLE}. In the web app, "
+        "you add people and issue keys under Administration, read the instance under "
+        "Operation, tab Health, and shape the Structure."
+    )
 
 
 @first.command("rehearsal")
