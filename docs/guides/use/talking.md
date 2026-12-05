@@ -19,8 +19,9 @@ the other. Nobody else sees it.
    draft for “answer supplier invoices”".
 3. You say **yes** or **no**. Only a yes does it. Taktus then says what came of it, with links.
 
-Each answer is formed by a run of its own, with its own budget, and shows in the ledger. The
-conversation answers only where the people who run Taktus switched it on
+Each answer is formed by a run of its own, with its own budget, and shows in the ledger. That
+run is listed nowhere as a run, to nobody, the owner and administrators included: you see your
+turns here, and nobody else sees them anywhere (ADR-0325 §7). The conversation answers only where the people who run Taktus switched it on
 (`TAKTUS_CONVERSATION_PROCESS`); otherwise the page says so.
 
 ## The fixed phrases of the chat

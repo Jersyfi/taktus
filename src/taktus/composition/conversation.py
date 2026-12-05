@@ -143,6 +143,7 @@ class ConversationActs:
                 {"conversation": kept.id, "message": text},
                 channel=channel,
                 address=f"conversation:{kept.id}",
+                private=True,
             )
         except DemandToAccept as error:
             raise BuildRefused(f"this answer would need much of what remains: {error}") from error

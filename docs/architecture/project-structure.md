@@ -469,7 +469,11 @@ role it would tie the core to a model stack and the removal test would be lost.
   `TAKTUS_CONVERSATION_PROCESS` names, whose steps reach it through the loopback connector's
   `orchestrator.conversation`; `ConversationInChat` is the owner channel's last reader
   (`OwnerAnswers.converse_with`). The repository's conversation process is S-09; the web page is
-  `web/src/routes/ask`.
+  `web/src/routes/ask`. That process is private (ADR-0325 §7): `composition/daemon.py` names it
+  to the predicate with `visibility.keep_private`, which hides it, its runs, their counts and
+  their traces from every reader; the turn is started with `AgentSurface.start(private=True)`,
+  which asks `visibility.may_converse`, and the scheduled reports in `composition/reports.py`
+  leave it out.
 - **A message to a running step** is the `api` role's (`adapters/driving/rest/steering.py`, the
   MCP tool `steer_step` under the right `agent.steer`, and the chat's read-back in
   `composition/takeover_in_channel.py` with the phrasebooks' `steer_*` entries; ADR-0156). Each

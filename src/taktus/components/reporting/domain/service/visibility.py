@@ -13,18 +13,49 @@ reader does not see a process, nor its runs, that the structure places where the
 context does not see (ADR-0275 §4). The structure is read once, where the reader is formed,
 into `Reader.unseen`; the predicate stays a pure comparison. Roles are received so that the
 views of UC-6.4 can narrow it without a second path.
+
+A conversation is one person's (ADR-0325 §7, UC-1.14). Every turn is a run of the process the
+operator names for the conversation, and that run carries the person's message. The process is
+therefore **private**: no reader sees it, its runs, a count of them or a trace inside them —
+whatever the reader's roles, the owner's and an administrator's included. The person reads their
+own turns in the conversation itself, never as runs. The rule is held here, in the predicate
+every path asks, and not in each reader: a reader formed anywhere, with or without the
+structure's `unseen`, is under it. The composition names the private processes once, when it
+wires the instance (`keep_private`); the set is the instance's configuration, as the process's
+name is.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 
 from taktus.components.reporting.domain.model.live import CountedRuns, ProcessRef, Reader, RunRef
 from taktus.components.reporting.domain.model.trace import OWNER
 
+_PRIVATE: set[str] = set()
+"""The private processes of this instance: those whose runs are their person's alone. Changed
+only through `keep_private`."""
+
+
+def keep_private(processes: Iterable[str]) -> None:
+    """Name the private processes of this instance, replacing those named before. The
+    composition calls it once, with the conversation process where the operator names one
+    (ADR-0325 §7); a test calls it to set the rule up and to clear it."""
+    _PRIVATE.clear()
+    _PRIVATE.update(p for p in processes if p)
+
+
+def private(process: str) -> bool:
+    """Whether a process is private: its runs are seen by no reader as runs (ADR-0325 §7)."""
+    return process in _PRIVATE
+
+
+def _hidden(reader: Reader, process: str) -> bool:
+    return process in _PRIVATE or process in reader.unseen
+
 
 def may_see(reader: Reader, run: RunRef) -> bool:
-    return run.tenant == reader.tenant and run.process not in reader.unseen
+    return run.tenant == reader.tenant and not _hidden(reader, run.process)
 
 
 def may_count(reader: Reader, runs: CountedRuns) -> bool:
@@ -32,23 +63,37 @@ def may_count(reader: Reader, runs: CountedRuns) -> bool:
     run being read (ADR-0094). It never says yes where `may_see` would say no for a run among
     them: until UC-6.4 both hold the tenant boundary. A view of UC-6.4 that tells the runs of one
     version apart changes this predicate with it, or a count would show what `may_see` hides."""
-    return (
-        runs.tenant == reader.tenant and runs.process_version.rsplit("@", 1)[0] not in reader.unseen
+    return runs.tenant == reader.tenant and not _hidden(
+        reader, runs.process_version.rsplit("@", 1)[0]
     )
 
 
 def may_see_process(reader: Reader, process: ProcessRef) -> bool:
     """Whether a reader may see a process: its graph, its autonomy statement, its versions.
     The runs of a process are asked of `may_see` one by one; a process a reader may see can
-    still have runs the reader may not."""
-    return process.tenant == reader.tenant and process.id not in reader.unseen
+    still have runs the reader may not. A private process is seen by nobody: neither offered to
+    start by hand nor counted in any figure."""
+    return process.tenant == reader.tenant and not _hidden(reader, process.id)
+
+
+def may_converse(reader: Reader, process: ProcessRef) -> bool:
+    """Whether a person may have a turn of a private process started as themselves: the process
+    is private, and the organisation's structure does not keep it from the person's sight. Only
+    the conversation asks it, for the run of a turn it starts itself (ADR-0325 §7); every read
+    of that run still asks `may_see`, which says no."""
+    return (
+        process.tenant == reader.tenant
+        and process.id in _PRIVATE
+        and process.id not in reader.unseen
+    )
 
 
 def may_see_trace(reader: Reader, run: RunRef, shared_with: Collection[str]) -> bool:
     """Whether a reader may see the trace inside a step of a run (ADR-0135 §4). Only where
     `may_see` lets them see the run: a share never widens what a role sees of runs. Then the
     reader holds the owner's role, or a role the trace is shared with. A trace is shared with a
-    role and never with a person, so no identity opens it by its name."""
+    role and never with a person, so no identity opens it by its name. The trace of a private
+    process's run is read by nobody, so sharing it is refused too (ADR-0325 §7)."""
     if not may_see(reader, run):
         return False
     return OWNER in reader.roles or any(role in shared_with for role in reader.roles)

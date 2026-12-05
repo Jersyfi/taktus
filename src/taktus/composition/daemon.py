@@ -167,6 +167,7 @@ from taktus.components.reporting.application.service import (
     StepTraces,
 )
 from taktus.components.reporting.domain.model import OwnerChannel, PendingAct
+from taktus.components.reporting.domain.service import visibility
 from taktus.components.run.application.query import (
     BlockedTime,
     ProvenanceQuery,
@@ -1335,6 +1336,11 @@ async def wire(
             )
             # The acts of building for a person's own agent, and Taktus's own conversation,
             # whose every turn is a run of the process the operator names (ADR-0324, ADR-0325).
+            # That process is private: its runs are seen by no reader, on every path that asks
+            # the one predicate (ADR-0325 §7).
+            visibility.keep_private(
+                () if settings.conversation_process is None else (settings.conversation_process,)
+            )
             conversations = Conversations(
                 PostgresRepository(persistence, Conversation), ledger, persistence, clock, ids
             )

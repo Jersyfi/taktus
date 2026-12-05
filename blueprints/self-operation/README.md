@@ -523,6 +523,11 @@ and so does a message in a chat that no rule of the owner's conversation reads a
 starts on. The instance starts it only where its operator names it:
 `TAKTUS_CONVERSATION_PROCESS=s09-conversation-turn` (ADR-0092).
 
+**Private.** The process the operator names there is seen by no reader: not its runs, their
+steps, their changes, their counts or a trace inside them, whatever the reader's roles
+(ADR-0325 §7). The person reads the turn in the conversation. The process is not offered to
+start by hand.
+
 `tests/composition/test_conversation.py` runs it end to end with a scripted model.
 
 ### Its autonomy, with the reason

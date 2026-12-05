@@ -582,7 +582,12 @@ def reading_tick(
     async def tick() -> None:
         for tenant in await tenants():
             try:
-                visible = frozenset(p.id for p in await reading.figures.every_process(tenant))
+                # Every process but a private one, whose runs no report counts (ADR-0325 §7).
+                visible = frozenset(
+                    p.id
+                    for p in await reading.figures.every_process(tenant)
+                    if not visibility.private(p.id)
+                )
                 said = await reading.reports.tick(tenant, visible)
                 lines = await reading.own.tick(tenant, visible)
             except Exception as error:  # a report must never take the scheduler down
