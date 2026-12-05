@@ -138,6 +138,8 @@ class RunFacts(Value):
     process_version: str = Field(min_length=1)
     state: str = Field(min_length=1)
     rehearsal: bool = False
+    private: bool = Field(default=False, exclude=True)
+    """A turn of a person's conversation (ADR-0325 §7): never drawn; not part of the view."""
     consumed: ConsumptionQuantities
     """What the run has consumed so far: the run component's own sum (`Run.consumed`), in
     which a step in flight counts the larger of its reservation and what it reported."""
@@ -193,6 +195,8 @@ class RunAtVersion(Value):
     tenant: str = Field(min_length=1)
     state: str = Field(min_length=1)
     rehearsal: bool = False
+    private: bool = Field(default=False, exclude=True)
+    """A turn of a person's conversation (ADR-0325 §7): never drawn; not part of the view."""
     running: tuple[str, ...] = ()
     created_at: datetime
     ended: bool = False
@@ -277,6 +281,8 @@ class RunActivity(Value):
     process_version: str = Field(min_length=1)
     state: str = Field(min_length=1)
     rehearsal: bool = False
+    private: bool = Field(default=False, exclude=True)
+    """A turn of a person's conversation (ADR-0325 §7): never drawn; not part of the view."""
     running: tuple[RunningStep, ...] = ()
 
     @property
@@ -322,3 +328,5 @@ class OriginFacts(Value):
     run_id: str = Field(min_length=1)
     step_id: str = Field(min_length=1)
     records: tuple[Provenance, ...] = Field(min_length=1)
+    private: frozenset[str] = Field(default=frozenset(), exclude=True)
+    """The runs on the path that are turns of a person's conversation (ADR-0325 §7)."""

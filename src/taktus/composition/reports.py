@@ -273,7 +273,9 @@ class Explanations:
             )
         if run is None or version is None:
             return None
-        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        ref = RunRef(
+            id=run.id, tenant=run.tenant, process_version=run.process_version, private=run.private
+        )
         if not visibility.may_see(reader, ref):
             return None
         step = next((s for s in version.steps if s.id == step_id), None)
@@ -342,7 +344,7 @@ class Explanations:
             parts = []
             for id in wanted:
                 figure = held.get(id)
-                if figure is None or figure["value"] is None:
+                if figure is None or figure.get("value") is None:
                     continue
                 parts.append(f"{id.removeprefix('value.')} {figure['value']:g}")
             lines.append(f"{process}: " + (", ".join(parts) if parts else "no run ended"))
@@ -582,7 +584,12 @@ def reading_tick(
     async def tick() -> None:
         for tenant in await tenants():
             try:
-                visible = frozenset(p.id for p in await reading.figures.every_process(tenant))
+                # Every process but a private one, whose runs no report counts (ADR-0325 §7).
+                visible = frozenset(
+                    p.id
+                    for p in await reading.figures.every_process(tenant)
+                    if not visibility.private(p.id)
+                )
                 said = await reading.reports.tick(tenant, visible)
                 lines = await reading.own.tick(tenant, visible)
             except Exception as error:  # a report must never take the scheduler down

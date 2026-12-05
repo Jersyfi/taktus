@@ -223,7 +223,9 @@ class SpendInChannel:
             run = await self._runs.get(reader.tenant, run_id)
         if run is None:
             return False
-        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        ref = RunRef(
+            id=run.id, tenant=run.tenant, process_version=run.process_version, private=run.private
+        )
         return visibility.may_see(reader, ref)
 
 

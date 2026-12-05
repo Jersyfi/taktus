@@ -31,7 +31,7 @@ import asyncio
 import json
 from collections.abc import Sequence
 
-from taktus.components.run.domain.model.run import Run
+from taktus.components.run.domain.model.run import Run, public
 from taktus.components.run.domain.service.blocked import (
     PERSON_ACCOUNT,
     RECORD_KIND,
@@ -84,7 +84,7 @@ class BlockedTime:
         if self._runs is None:
             raise RuntimeError("the open blocks are read from the runs; none were wired")
         async with self._work.transaction(tenant):
-            runs = await self._runs.list(tenant)
+            runs = public(await self._runs.list(tenant))  # no turn counts (ADR-0325 §7)
         return tuple(
             waiting(
                 step_run.block,

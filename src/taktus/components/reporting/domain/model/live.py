@@ -61,6 +61,9 @@ class RunRef(Value):
     tenant: str = Field(min_length=1)
     process_version: str = Field(min_length=1)
     """`process@version`."""
+    private: bool = False
+    """The run is a turn of a person's conversation, marked so when it was started: no reader
+    sees it (ADR-0325 §7). Every path that holds the run passes its mark."""
 
     @property
     def process(self) -> str:

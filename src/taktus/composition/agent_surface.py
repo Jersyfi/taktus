@@ -41,8 +41,8 @@ from taktus.components.reporting.domain.service.catalogue import (
     CatalogueInput,
     catalogue,
 )
-from taktus.components.run.application.service import RunEngine, StartRun
-from taktus.components.run.domain.model import DemandToAccept, Run, RunError
+from taktus.components.run.application.service import AskSteering, RunEngine, StartRun
+from taktus.components.run.domain.model import DemandToAccept, Run, RunError, SteeringKind
 from taktus.ports.clock import Clock, Identifiers
 from taktus.ports.identity import Resolution
 from taktus.ports.ledger import Fact, Ledger
@@ -154,11 +154,14 @@ class AgentSurface:
         channel: str = CHANNEL,
         address: str = "ledger",
         accept_demand: bool = False,
+        private: bool = False,
     ) -> Run:
         """The active version started as `who`, by the one start command, on `channel`. A run
         that needs much is refused with `DemandToAccept`, carrying its estimated demand, until
-        the person accepts it; nothing is commissioned before (ADR-0299 §1)."""
-        version = await self._version(who, process_id)
+        the person accepts it; nothing is commissioned before (ADR-0299 §1). `private` is the
+        conversation's alone: it starts a turn of a private process, which no reader sees and
+        nobody starts by hand (ADR-0325 §7)."""
+        version = await self._version(who, process_id, private=private)
         missing = [name for name in version.required_inputs if name not in inputs]
         if missing:
             raise StartRefused(f"{version.ref} needs the input(s) {', '.join(missing)}")
@@ -211,12 +214,29 @@ class AgentSurface:
                     inputs=given,
                     actions=version.autonomy.action_levels,
                     demand_accepted=accept_demand,
+                    private=private,
                 )
             )
         except DemandToAccept:
             raise
         except RunError as error:
             raise StartRefused(str(error)) from error
+
+    async def end_private(self, who: Resolution, run: Run) -> bool:
+        """A private run of the person's that waits — escalated, halted or for a person — is
+        cancelled as the person, so that it waits on nobody (ADR-0325 §7). False where it could
+        not be: no steering is wired, or the run moved on meanwhile."""
+        if not run.private or run.identity != who.identity:
+            return False
+        try:
+            await self._engine.ask_steering(
+                AskSteering(
+                    run_id=run.id, tenant=who.tenant, kind=SteeringKind.CANCEL, actor=who.identity
+                )
+            )
+        except RunError:
+            return False
+        return True
 
     async def demand(self, who: Resolution, process_id: str) -> dict[str, Any] | None:
         """The estimated demand of a run of the process's active version, as `who` would start
@@ -269,11 +289,13 @@ class AgentSurface:
                     found.append((process, version))
         return found
 
-    async def _version(self, who: Resolution, process_id: str) -> ProcessVersion:
+    async def _version(
+        self, who: Resolution, process_id: str, *, private: bool = False
+    ) -> ProcessVersion:
         unknown = StartRefused(f"no process {process_id!r} with an active version that you may see")
-        if not visibility.may_see_process(
-            _reader(who), ProcessRef(id=process_id, tenant=who.tenant)
-        ):
+        ref = ProcessRef(id=process_id, tenant=who.tenant)
+        allowed = visibility.may_converse if private else visibility.may_see_process
+        if not allowed(_reader(who), ref):
             raise unknown
         async with self._work.transaction(who.tenant):
             process = await self._processes.get(who.tenant, process_id)

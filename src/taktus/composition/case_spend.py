@@ -16,7 +16,7 @@ from typing import Any
 
 from taktus.components.accounting.application.service import SpendHandler, SpendOfCases
 from taktus.components.process.domain.model import ProcessVersion
-from taktus.components.run.domain.model import Run
+from taktus.components.run.domain.model import Run, public
 from taktus.ports.clock import Clock
 from taktus.ports.persistence import Repository, Tenant, UnitOfWork
 
@@ -60,7 +60,9 @@ class InstanceSpend:
             versions = {
                 v.ref: v.case for v in await self._versions.list(tenant) if v.process_id == process
             }
-            runs = [r for r in await self._runs.list(tenant) if r.process_version in versions]
+            runs = [
+                r for r in public(await self._runs.list(tenant)) if r.process_version in versions
+            ]
         found: dict[str, str] = {}
         for run in runs:
             name = versions[run.process_version]

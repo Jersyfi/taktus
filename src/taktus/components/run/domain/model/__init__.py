@@ -57,6 +57,7 @@ from taktus.components.run.domain.model.run import (
     StepState,
     TakeoverOfStep,
     TakeoverStanding,
+    public,
 )
 from taktus.components.run.domain.model.steering import (
     RunSteering,
@@ -229,6 +230,7 @@ __all__ = [
     "escalation_steps",
     "led_to",
     "parse_work",
+    "public",
     "referenced_values",
     "references",
     "resolve",
