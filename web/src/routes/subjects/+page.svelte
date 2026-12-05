@@ -1,7 +1,8 @@
 <!--
 	Data-protection requests (ADR-0176, UC-11.2): `GET` and `POST /subjects/requests`, one request
 	with `GET /subjects/requests/{id}`, and its confirmation and withdrawal. The page reads the list
-	again after every act.
+	again after every act. Every route needs a role holding tenant.administer (ADR-0176 §10);
+	anyone else is told so.
 -->
 <script lang="ts">
 	import Skeleton from '../../lib/Skeleton.svelte';

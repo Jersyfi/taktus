@@ -14,21 +14,25 @@ app rather than on the instance's machine:
 - `GET /evidence` — what is processed for the tenant, where, by which adapter and kept how long,
   generated from configuration and the ledger, marked as not legally reviewed.
 
-Each needs an account key in `Authorization: Bearer`, or the web app's session. The caller acts
-as their own identity, which the ledger names; the ledger never names the subject. A request of
+Each needs an account key in `Authorization: Bearer`, or the web app's session, of an identity
+whose roles hold the right `tenant.administer`, asked as the administrative routes ask it
+(ADR-0176 §10). The caller acts as their own identity, which the ledger names; the ledger never
+names the subject. A read — the list, one request, the evidence — leaves `administration.read`
+naming the act and the reader, and for one request the request (UC-10.2 §2). A request of
 another tenant, or one that does not exist, is answered `404` alike.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from taktus.adapters.driving.inventory import read_recorded
+from taktus.adapters.driving.rest.administration import Authenticated, administering
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.governance.application.service import PrepareRequest
@@ -37,12 +41,8 @@ from taktus.components.governance.domain.model import (
     RequestRefused,
     SubjectRequest,
 )
-from taktus.ports.identity import Resolution
-
-type Authenticated = Callable[[RestServices, str | None], Awaitable[Resolution | None]]
 
 PROBLEM: dict[str, Any] = {"content": {MEDIA_TYPE: {}}}
-NEEDS_KEY = "an account key is needed: Authorization: Bearer <key>"
 
 
 class PrepareBody(BaseModel):
@@ -88,6 +88,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     routes = APIRouter(tags=["data protection"])
     common: dict[int | str, dict[str, Any]] = {
         401: {"description": "No account key, or one that proves no identity.", **PROBLEM},
+        403: {"description": "Your roles do not hold tenant.administer.", **PROBLEM},
         422: {"description": "A parameter does not validate.", **PROBLEM},
     }
     one: dict[int | str, dict[str, Any]] = {
@@ -104,10 +105,13 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         responses={200: {"description": "The requests."}, **common},
     )
     async def listing(authorization: str | None = Header(default=None)) -> JSONResponse:
-        who = await authenticated(services, authorization)
-        if who is None:
-            return problem(401, NEEDS_KEY)
+        who = await administering(services, authenticated, authorization)
+        if isinstance(who, JSONResponse):
+            return who
         found = await services.subject_requests.list(who.tenant)
+        await read_recorded(
+            services.ledger, services.work, who.tenant, "subject.list", who.identity
+        )
         return JSONResponse(
             {
                 "requests": [
@@ -137,9 +141,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         responses={201: {"description": "The prepared request."}, 409: PROBLEM, **common},
     )
     async def prepare(body: PrepareBody, authorization: str | None = Header(default=None)) -> Any:
-        who = await authenticated(services, authorization)
-        if who is None:
-            return problem(401, NEEDS_KEY)
+        who = await administering(services, authenticated, authorization)
+        if isinstance(who, JSONResponse):
+            return who
         try:
             prepared = await services.subject_requests.prepare(
                 PrepareRequest(tenant=who.tenant, kind=body.kind, subject=body.subject),
@@ -156,12 +160,20 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         responses={200: {"description": "The request."}, **one},
     )
     async def show(request_id: str, authorization: str | None = Header(default=None)) -> Any:
-        who = await authenticated(services, authorization)
-        if who is None:
-            return problem(401, NEEDS_KEY)
+        who = await administering(services, authenticated, authorization)
+        if isinstance(who, JSONResponse):
+            return who
         found = await services.subject_requests.get(who.tenant, request_id)
         if found is None:
             return problem(404, f"no request {request_id!r}")
+        await read_recorded(
+            services.ledger,
+            services.work,
+            who.tenant,
+            "subject.show",
+            who.identity,
+            request=found.id,
+        )
         return JSONResponse(shown(found))
 
     @routes.post(
@@ -178,9 +190,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     async def confirm(
         request_id: str, body: ConfirmBody, authorization: str | None = Header(default=None)
     ) -> Any:
-        who = await authenticated(services, authorization)
-        if who is None:
-            return problem(401, NEEDS_KEY)
+        who = await administering(services, authenticated, authorization)
+        if isinstance(who, JSONResponse):
+            return who
         try:
             done = await services.subject_requests.confirm(
                 who.tenant, request_id, by=who.identity, identity_checked=body.identity_checked
@@ -199,9 +211,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         responses={200: {"description": "The request, withdrawn."}, **one},
     )
     async def withdraw(request_id: str, authorization: str | None = Header(default=None)) -> Any:
-        who = await authenticated(services, authorization)
-        if who is None:
-            return problem(401, NEEDS_KEY)
+        who = await administering(services, authenticated, authorization)
+        if isinstance(who, JSONResponse):
+            return who
         try:
             ended = await services.subject_requests.withdraw(
                 who.tenant, request_id, by=who.identity
@@ -219,10 +231,13 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         responses={200: {"description": "The processing evidence."}, **common},
     )
     async def evidence(authorization: str | None = Header(default=None)) -> JSONResponse:
-        who = await authenticated(services, authorization)
-        if who is None:
-            return problem(401, NEEDS_KEY)
+        who = await administering(services, authenticated, authorization)
+        if isinstance(who, JSONResponse):
+            return who
         found = await services.processing_evidence.evidence(who.tenant)
+        await read_recorded(
+            services.ledger, services.work, who.tenant, "subject.evidence", who.identity
+        )
         return JSONResponse(json.loads(json.dumps(found, ensure_ascii=False, default=str)))
 
     return routes

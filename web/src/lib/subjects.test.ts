@@ -1,5 +1,7 @@
+import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import { evidenceSentence, exportFile, notConfirmable, sayBack, type ProcessingEvidence, type SubjectRequest } from './subjects';
+import Unavailable from './Unavailable.svelte';
 
 function request(over: Partial<SubjectRequest> = {}): SubjectRequest {
 	return {
@@ -64,5 +66,18 @@ describe('the processing evidence', () => {
 		expect(evidenceSentence(evidence)).toBe(
 			'2 steps process personal data, 1 of them outside the residency rule. Not legally reviewed.'
 		);
+	});
+});
+
+describe('a reader whose roles do not hold tenant.administer', () => {
+	// The surface refuses every route of the page with 403 and this sentence (ADR-0176 §10). The
+	// page shows it under its own name, as the other administrative pages do.
+	it('is told so under the name of the page, and sees no request', () => {
+		const { body } = render(Unavailable, {
+			props: { eyebrow: 'Data protection', problem: 'an administrative act needs a role holding tenant.administer' }
+		});
+		expect(body).toContain('Data protection');
+		expect(body).toContain('An administrative act needs a role holding tenant.administer.');
+		expect(body).not.toContain('dsr_');
 	});
 });
