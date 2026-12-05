@@ -38,7 +38,9 @@ def recording(runs: Iterable[Run], adapter: str, operation: str) -> Recording | 
     that adapter."""
     found: Recording | None = None
     for run in runs:
-        if run.rehearsal:
+        # A turn of a person's conversation is never a recording: its reads hold what the
+        # person was told, and a rehearsal is no turn of theirs (ADR-0325 §7).
+        if run.rehearsal or run.private:
             continue
         for step_run in run.step_runs:
             if not step_run.done or step_run.adapter != adapter:

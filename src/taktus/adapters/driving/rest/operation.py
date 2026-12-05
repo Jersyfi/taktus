@@ -68,6 +68,22 @@ def _sees(reader: Reader, tenant: str, process_id: str) -> bool:
     return visibility.may_see_process(reader, ProcessRef(id=process_id, tenant=tenant))
 
 
+async def seen_incidents(services: RestServices, reader: Reader) -> list[Incident]:
+    """The incidents the reader may see: of a process the reader may see, and about no turn of
+    a person's conversation, by the run's own mark (ADR-0325 §7). Today and the operation's
+    pages read them here, so that the two agree."""
+    found = await services.operation.incidents(reader.tenant)
+    shown = [i for i in found if _sees(reader, i.tenant, i.process_id)]
+    about = {i.run_id for i in shown if i.run_id is not None}
+    private: set[str] = set()
+    async with services.work.transaction(reader.tenant):
+        for run_id in sorted(about):
+            run = await services.runs.get(reader.tenant, run_id)
+            if run is not None and run.private:
+                private.add(run_id)
+    return [i for i in shown if i.run_id not in private]
+
+
 def incident_view(incident: Incident) -> dict[str, Any]:
     """An incident as a reader sees it: what was expected, what happened, and the run, the
     process and the version it is about. It names no person: who closed it is the actor of
@@ -269,17 +285,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         return await services.owner_reports.may_read(reader.tenant, reader.identity)
 
     async def incidents(reader: Reader) -> list[Incident]:
-        found = await services.operation.incidents(reader.tenant)
-        shown = [i for i in found if _sees(reader, i.tenant, i.process_id)]
-        # An incident about a turn of a person's conversation is seen by nobody (ADR-0325 §7).
-        about = {i.run_id for i in shown if i.run_id is not None}
-        private: set[str] = set()
-        async with services.work.transaction(reader.tenant):
-            for run_id in sorted(about):
-                run = await services.runs.get(reader.tenant, run_id)
-                if run is not None and run.private:
-                    private.add(run_id)
-        return [i for i in shown if i.run_id not in private]
+        return await seen_incidents(services, reader)
 
     async def signals(reader: Reader) -> list[tuple[Corridor, Judged]]:
         found = await services.operation.signals(reader.tenant)

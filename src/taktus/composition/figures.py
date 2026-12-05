@@ -37,7 +37,7 @@ from taktus.components.reporting.domain.service import views as selection
 from taktus.components.reporting.domain.service import warehouse
 from taktus.components.reporting.domain.service.levels import RunAtVersionElement, RunLevel
 from taktus.components.reporting.ports.levels import PROCESS_RUNS_MAXIMUM, RunPage
-from taktus.components.run.domain.model import Run
+from taktus.components.run.domain.model import Run, public
 from taktus.components.value.application.query import ValueLedger
 from taktus.components.value.application.service import ValueBases
 from taktus.components.value.domain.model import DiscoveredProcess, Figure, ValueProposal
@@ -273,6 +273,7 @@ class FigureReads:
         self, reader: Reader, visible: frozenset[str], days: int, *, until: datetime | None = None
     ) -> Gathered:
         tenant = reader.tenant
+        visible = visible - await self._marked(tenant)
         end = until or self._clock.now()
         since = end - timedelta(days=days)
         stated = await self._bases.current(tenant)
@@ -336,13 +337,24 @@ class FigureReads:
         """The warehouse figures among the signals judged now (ADR-0291 §3)."""
         return await self._warehouse.shown(reader, visible, judged)
 
+    async def _marked(self, tenant: Tenant) -> frozenset[str]:
+        """The processes with a run marked private: a person's conversation. The value ledger
+        and accounting count a process's runs by its entries, per process and day, and cannot
+        leave one run out; such a process therefore has no figure, whatever it is called now
+        (ADR-0325 §7)."""
+        if self._runs is None:
+            return frozenset()
+        async with self._work.transaction(tenant):
+            runs = await self._runs.list(tenant)
+        return frozenset(r.process_version.rpartition("@")[0] for r in runs if r.private)
+
     async def _groups(self, tenant: Tenant) -> list[value.Group]:
         """The domains, chains and assistants of the tenant, each with its processes."""
         found: list[value.Group] = []
         async with self._work.transaction(tenant):
             domains = [] if self._domains is None else list(await self._domains.list(tenant))
             agents = [] if self._agents is None else list(await self._agents.list(tenant))
-            runs = [] if self._runs is None else list(await self._runs.list(tenant))
+            runs = [] if self._runs is None else public(await self._runs.list(tenant))
         for d in domains:
             found.append(value.Group(scope="domain", subject=d.id, processes=d.processes))
         flows: dict[str, list[str]] = {}

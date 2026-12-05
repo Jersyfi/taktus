@@ -109,6 +109,15 @@ anyone to start by hand, not drawn, and not counted. Its runs stored before the 
 are hidden by this rule alone. The only composition that serves a read is `taktusd`'s `wire`,
 which names the process before it serves; no other builds the HTTP surface.
 
+**No count and no case holds a turn.** The repository lists every run, because the engine, the
+conversation, a data-protection search and the tenant's export must find them all. Whatever
+counts, sums, measures or learns from runs reads them through `public`, which leaves a marked
+run out: a measure of a step and the cases a method move trains on, the open blocks and the
+waits per role, a value stream's runs, a process's use, its comparison runs, a shared skill's
+use, a domain's figures, and a rehearsal's recordings. The value ledger and accounting fold a
+process's runs from its ledger entries, per process and day, and cannot leave one run out; a
+process with a marked run therefore has no figure at all.
+
 **Nobody is told of a turn.** An escalation of a private run is recorded as
 `escalation.not_sent` with the outcome `private`, as a rehearsal's is (ADR-0338), and reaches
 nobody. A run's answer in the channel its command came from (ADR-0239) is not said for a
@@ -195,6 +204,16 @@ Some readers stay outside by design:
 - **An alert of the platform** (ADR-0106) — a lost claim, a capacity crossing — may name a
   turn's run by its identifier, without its content, to the owner's role. An incident is shown
   only where its process and its run may be seen.
+
+The promise holds from the moment every replica runs this release. While a replica of an
+earlier release still serves, it has no predicate for the mark: it lists marked turns to its
+readers, and its scheduler escalates them to the owner and answers them at the command's reply
+address. A turn the conversation cancels because it waited is cancelled at its next step
+boundary if it resumed between the conversation's read and the cancel, and an answer formed
+meanwhile may follow "no answer was formed". A limit held per unit counts a turn's use, as it
+must to hold; where a unit has one person, that count is a count about the person. A rehearsal
+of the conversation process finds no recording of its reads in a marked turn and is not
+rehearsed from one; an unmarked turn from before the mark can still serve as one.
 
 A turn stored before 2026-12-05 carries no mark. It stays hidden only while the setting
 `TAKTUS_CONVERSATION_PROCESS` names the same process: an operator who renames or removes it

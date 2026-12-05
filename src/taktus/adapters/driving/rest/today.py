@@ -20,7 +20,7 @@ from fastapi import APIRouter, Header
 from fastapi.responses import Response
 
 from taktus.adapters.driving.rest.autonomy import autonomy_processes
-from taktus.adapters.driving.rest.operation import newest_daily, summary
+from taktus.adapters.driving.rest.operation import newest_daily, seen_incidents, summary
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.governance.domain.model import IncidentState
@@ -98,11 +98,7 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
     addressed = await services.decision_queries.addressed_to(tenant, reader.identity)
     owner = await services.owner_reports.may_read(tenant, reader.identity)
     reports: Sequence[Report] = await services.owner_reports.reports(tenant) if owner else ()
-    incidents = [
-        i
-        for i in await services.operation.incidents(tenant)
-        if visibility.may_see_process(reader, ProcessRef(id=i.process_id, tenant=i.tenant))
-    ]
+    incidents = await seen_incidents(services, reader)
     judged = [
         j
         for c, j in await services.operation.signals(tenant)

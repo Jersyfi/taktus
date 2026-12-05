@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -657,6 +657,14 @@ class Run(Value):
             elif used.tokens_in or used.tokens_out:
                 unattributed.append(step_run.step_id)
         return by_model, tuple(unattributed)
+
+
+def public(runs: Iterable[Run]) -> list[Run]:
+    """The runs a count, a sum, a figure, a measure, a case or a recording may include: every
+    run but a turn of a person's conversation, by its own mark (ADR-0325 §7). The repository
+    lists every run, because the engine, the conversation, a data-protection search and the
+    tenant's export must find them all; whatever aggregates over runs reads them through this."""
+    return [run for run in runs if not run.private]
 
 
 def _counted(step_run: StepRun) -> ConsumptionQuantities | None:

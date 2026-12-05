@@ -263,7 +263,12 @@ from taktus.components.run.domain.model import (
     select,
 )
 from taktus.components.run.domain.model.block import Account, Awaited, OpenBlock
-from taktus.components.run.domain.model.run import IN_FLIGHT, TAKEOVER_RESULT, TAKEOVER_STATE
+from taktus.components.run.domain.model.run import (
+    IN_FLIGHT,
+    TAKEOVER_RESULT,
+    TAKEOVER_STATE,
+    public,
+)
 from taktus.components.run.domain.model.stop import process_of
 from taktus.components.run.domain.model.work import PREDICT, SKILLS
 from taktus.components.run.domain.service import (
@@ -5013,7 +5018,8 @@ class RunEngine:
                     raise UnknownRun(f"run {run_id!r} is not known")
                 runs = [found]
             else:
-                stored = list(await self._runs.list(tenant))
+                # A turn of a person's conversation is not shown in a process's use (ADR-0325 §7).
+                stored = public(await self._runs.list(tenant))
                 runs = [r for r in stored if process_of(r.process_version) == process]
         now = self._clock.now()
         month = f"{now:%Y-%m}"

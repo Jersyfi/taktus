@@ -461,6 +461,47 @@ async def test_the_mark_alone_hides_a_turn_whatever_the_process_is_called(
     assert shown == [], shown
 
 
+async def counted(http: httpx.AsyncClient, base: str, key: str) -> dict[str, Any]:
+    """What the owner reads counted of the conversation process: its runs by state on its
+    page, and its figures that count runs."""
+    h = bearer(key)
+    page = (await http.get(f"{base}/levels/processes/{CONVERSATION}", headers=h)).json()
+    figures = (await http.get(f"{base}/figures", headers=h)).json()["figures"]
+    return {
+        "page": page["process"]["text"],
+        "counts": page.get("counts"),
+        "figures": sorted(
+            (f["id"], f["value"])
+            for f in figures
+            if f.get("subject") == CONVERSATION and f["id"].startswith("value.runs")
+        ),
+    }
+
+
+async def test_the_mark_alone_keeps_a_turn_out_of_every_count_and_figure(
+    client: Client,
+) -> None:
+    """The setting removed: the process is an ordinary one, and its page and figures are seen;
+    the marked turn is counted in none of them. Unmarked, as before the mark, it would be."""
+    http, given, base = client
+    turns = Turns(given)
+    person = await turns.setup()
+    run = await a_turn(http, base, turns, person)
+    _, key = await given.identities.add(TENANT, "idn_own", (TENANT,), roles=("owner",))
+    visibility.keep_private(())
+    marked = await counted(http, base, key)
+    assert "with 3 steps and 0 runs" in marked["page"], marked
+    assert marked["figures"] == [], "a process with a marked run has no figure"
+    async with given.persistence.transaction(TENANT):
+        await given.runs.put(TENANT, run.model_copy(update={"private": False}))
+    unmarked = await counted(http, base, key)
+    assert "with 3 steps and 1 runs" in unmarked["page"] or "and 1 run" in unmarked["page"], (
+        unmarked
+    )
+    assert unmarked["counts"] != marked["counts"], "the probe sees a turn that is not marked"
+    assert ("value.runs_ended", 1.0) in unmarked["figures"], unmarked
+
+
 async def test_the_person_has_the_turn_in_their_conversation_and_not_as_a_run(
     client: Client,
 ) -> None:

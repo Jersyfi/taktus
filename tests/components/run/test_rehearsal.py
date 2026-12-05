@@ -212,6 +212,12 @@ def run_of(
         # A rehearsal is never a recording, however recent.
         ([run_of("run_1"), run_of("run_2", rehearsal=True, minute=9)], "run_1"),
         ([run_of("run_2", rehearsal=True)], None),
+        # A turn of a person's conversation is never a recording (ADR-0325 §7).
+        (
+            [run_of("run_1"), run_of("run_2", minute=9).model_copy(update={"private": True})],
+            "run_1",
+        ),
+        ([run_of("run_2").model_copy(update={"private": True})], None),
         # Only the same operation through the same adapter, and only a call that succeeded.
         ([run_of("run_1", adapter="connector.other")], None),
         ([run_of("run_1", operation="fake.records.fire")], None),

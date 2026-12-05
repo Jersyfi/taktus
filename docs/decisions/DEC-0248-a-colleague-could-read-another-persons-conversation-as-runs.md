@@ -40,6 +40,11 @@ Nothing.
   owner's role and a role holding `tenant.administer` get no exception. The person sees their
   turns in the conversation, and nowhere as runs. Starting a turn still works: it asks whether
   the structure lets the person see the process, and nothing else.
+- **No count and no case holds a turn.** Every reader that counts, sums, measures or learns
+  from runs reads them through `public` (`run/domain/model/run.py`), which leaves a marked run
+  out — a turn never becomes a measure, a training case or a recording. A process with a
+  marked run has no figure, because the value ledger counts a process's runs by its entries.
+  Today and the operation's pages read incidents through one filter.
 - **Nobody is told of a turn.** An escalation of a turn is recorded as not sent, with the
   outcome `private`, and reaches neither the owner's channel nor `GET /owner/reports`. A run's
   answer in the channel its command came from is not said for a turn. An incident about a turn
