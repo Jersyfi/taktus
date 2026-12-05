@@ -39,6 +39,7 @@ from taktus.components.run.domain.model import (
     UnknownRun,
 )
 from taktus.components.run.domain.service import answering
+from taktus.ports.persistence import ClaimTimedOut
 
 PROBLEM: dict[str, Any] = {"content": {MEDIA_TYPE: {}}}
 
@@ -129,7 +130,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
                 403: {"description": "The wait is addressed to another person.", **PROBLEM},
                 409: {
                     "description": "The step does not wait for this answer: it waits for "
-                    "nothing, was answered otherwise, or takes another answer.",
+                    "nothing, was answered otherwise, or takes another answer; or another "
+                    "decision on the run held it too long (title `Try again`): nothing was "
+                    "written.",
                     **PROBLEM,
                 },
                 **common,
@@ -161,6 +164,10 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
                 return problem(403, str(error))
             except (NotAwaiting, RunError) as error:
                 return problem(409, str(error))
+            except ClaimTimedOut as error:
+                # Another decision on the run held it past the store's bound: nothing was
+                # written, and the person may try again.
+                return problem(409, str(error), title="Try again")
             return JSONResponse(
                 _answered(result, answer), status_code=200 if result.already else 202
             )

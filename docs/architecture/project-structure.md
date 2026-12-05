@@ -485,7 +485,8 @@ role it would tie the core to a model stack and the removal test would be lost.
   run's waits and the start page's waits all read; the start page reads one page of the newest
   runs that wait for a person. The answer is `ConfirmSteps` with a job, so a runner continues the
   run; its first write checks, under the claim `run.answer:<run>` of the port `Claims`, that the
-  step still waits as it was read, so of two answers at once one lands. The answers are a
+  stored run is still the run it read, and a pause or cancellation at the boundary takes the same
+  claim, so of two decisions at once one lands. `ClaimTimedOut` answers `409` "Try again". The answers are a
   person's own, not administrative acts (ADR-0279): `tests/adapters/rest/test_answering.py` holds
   each to its command-line flag, its operation and its mark on the run page. No MCP tool answers
   a step.

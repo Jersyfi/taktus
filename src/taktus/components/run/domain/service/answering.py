@@ -26,6 +26,7 @@ from typing import Literal
 
 from taktus.components.run.domain.model import block
 from taktus.components.run.domain.model.run import Run, RunState, StepRun, StepState
+from taktus.shared.v1 import Method
 
 type Answer = Literal["confirm", "performed", "reject"]
 
@@ -63,6 +64,14 @@ def answers(step_run: StepRun) -> tuple[Answer, ...]:
 def addressed_role(step_run: StepRun) -> str | None:
     """The role the wait names; None where it names none."""
     return step_run.block.role if step_run.block is not None else None
+
+
+def role_of(run: Run, step_id: str) -> str | None:
+    """The role a step names for the person who performs it, read from the step itself: what
+    a person's own step was addressed to once its wait has ended (ADR-0167 §1). None for every
+    other step: its wait was the run's own person's."""
+    step = run.step(step_id)
+    return step.role if step.method is Method.HUMAN else None
 
 
 def may_answer(run: Run, step_run: StepRun, identity: str, roles: Collection[str]) -> bool:

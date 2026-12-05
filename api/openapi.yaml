@@ -5367,7 +5367,8 @@ paths:
             application/problem+json: {}
         '409':
           description: 'The step does not wait for this answer: it waits for nothing, was answered otherwise,
-            or takes another answer.'
+            or takes another answer; or another decision on the run held it too long (title `Try again`):
+            nothing was written.'
           content:
             application/problem+json: {}
         '401':
@@ -5429,7 +5430,8 @@ paths:
             application/problem+json: {}
         '409':
           description: 'The step does not wait for this answer: it waits for nothing, was answered otherwise,
-            or takes another answer.'
+            or takes another answer; or another decision on the run held it too long (title `Try again`):
+            nothing was written.'
           content:
             application/problem+json: {}
         '401':
@@ -5490,7 +5492,8 @@ paths:
             application/problem+json: {}
         '409':
           description: 'The step does not wait for this answer: it waits for nothing, was answered otherwise,
-            or takes another answer.'
+            or takes another answer; or another decision on the run held it too long (title `Try again`):
+            nothing was written.'
           content:
             application/problem+json: {}
         '401':

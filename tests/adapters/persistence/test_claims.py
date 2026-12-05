@@ -4,10 +4,13 @@ holds a second transaction back until the first ends; another name does not."""
 from __future__ import annotations
 
 import asyncio
+import os
+
+import pytest
 
 from taktus.adapters.driven.memory import MemoryClaims, MemoryPersistence
 from taktus.adapters.driven.postgres import PostgresClaims, PostgresPersistence
-from taktus.ports.persistence import Claims
+from taktus.ports.persistence import Claims, ClaimTimedOut
 
 from .conftest import Backend
 
@@ -59,3 +62,31 @@ async def test_a_claim_holds_the_same_name_back_until_its_transaction_ends(
     release.set()
     await asyncio.gather(*tasks)
     assert order.index("first ends") < order.index("second holds")
+
+
+async def test_a_claim_held_past_the_lock_timeout_is_claim_timed_out(postgres_url: str) -> None:
+    """Over PostgreSQL the wait for a claim ends at the connection's `lock_timeout`, as
+    `ClaimTimedOut`, which a surface answers as "try again" (ADR-0039 as amended)."""
+    holding = PostgresPersistence(postgres_url, pool_size=1)
+    waiting = PostgresPersistence(postgres_url, pool_size=1, lock_timeout_seconds=0.2)
+    tenant = f"t_{os.urandom(6).hex()}"
+    held = asyncio.Event()
+    release = asyncio.Event()
+
+    async def first() -> None:
+        async with holding.transaction(tenant):
+            await PostgresClaims(holding).hold(tenant, "run.answer:run_1")
+            held.set()
+            await release.wait()
+
+    task = asyncio.create_task(first())
+    try:
+        await held.wait()
+        with pytest.raises(ClaimTimedOut):
+            async with waiting.transaction(tenant):
+                await PostgresClaims(waiting).hold(tenant, "run.answer:run_1")
+    finally:
+        release.set()
+        await task
+        await holding.close()
+        await waiting.close()

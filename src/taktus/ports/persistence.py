@@ -504,6 +504,12 @@ class UnitOfWork(Protocol):
         ...
 
 
+class ClaimTimedOut(PersistenceError):
+    """A claim was not granted within the store's bound on a wait for a lock: another
+    transaction held it for that long. Nothing of the transaction was written; asking again
+    later may succeed."""
+
+
 class Claims(Protocol):
     """A named claim of a tenant, held inside the open unit of work until it ends (ADR-0298).
 
@@ -514,5 +520,6 @@ class Claims(Protocol):
 
     async def hold(self, tenant: Tenant, name: str) -> None:
         """Hold the claim `name` of `tenant` until the open transaction ends, waiting while
-        another transaction holds it. Raises `NoTransaction` outside a unit of work."""
+        another transaction holds it. Raises `NoTransaction` outside a unit of work, and
+        `ClaimTimedOut` where the store's bound on a wait for a lock passed first."""
         ...

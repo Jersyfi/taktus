@@ -21,6 +21,7 @@ from taktus.adapters.driving.cli.main import app
 from taktus.components.identity.domain.model import Right
 from taktus.components.run.application.service import StartRun
 from taktus.components.run.domain.model import Run
+from taktus.ports.persistence import ClaimTimedOut
 from taktus.ports.worker import ComputeLimit, Limits
 from taktus.shared.v1 import (
     Commissioned,
@@ -270,3 +271,33 @@ def test_each_answer_is_on_the_command_line_on_the_surface_and_on_the_run_page(
     assert "post" in OPENAPI["paths"][f"/runs/{{run_id}}/steps/{{step_id}}/{answer}"]
     assert f'data-act="{act}"' in (WEB / "AnswerPanel.svelte").read_text(encoding="utf-8")
     assert "<AnswerPanel" in (WEB / "RunPage.svelte").read_text(encoding="utf-8")
+
+
+async def test_who_may_is_checked_before_anything_is_said_of_an_answered_step(
+    client: Client,
+) -> None:
+    """A reader the wait was not addressed to learns nothing of the answer, not even that it
+    was given: `403`, as while the step waited."""
+    http, given, base = client
+    ada, bob = await people(given)
+    run = await waiting(given, confirmed_by_hand())
+    path = f"{base}/runs/{run.id}/steps/check"
+    assert (await http.post(f"{path}/confirm", headers=bearer(ada))).status_code == 202
+    for what in ("confirm", "reject"):
+        late = await http.post(f"{path}/{what}", headers=bearer(bob))
+        assert late.status_code == 403, late.text
+
+
+async def test_a_claim_held_too_long_is_a_conflict_to_try_again(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    http, given, base = client
+    ada, _ = await people(given)
+    run = await waiting(given, confirmed_by_hand())
+
+    async def busy(command: Any) -> Any:
+        raise ClaimTimedOut("the claim 'run.answer:run_1' was held past the bound")
+
+    monkeypatch.setattr(given.step_answers, "answer", busy)
+    answer = await http.post(f"{base}/runs/{run.id}/steps/check/confirm", headers=bearer(ada))
+    assert answer.status_code == 409 and answer.json()["title"] == "Try again"

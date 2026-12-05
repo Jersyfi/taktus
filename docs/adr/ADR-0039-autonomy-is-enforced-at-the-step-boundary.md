@@ -132,12 +132,17 @@ The answer is recorded with the person as actor, as before, and the run is hande
 with a job. The request therefore returns at once. The same answer repeated changes nothing and
 says so. No MCP tool answers a step, so a person's own AI client cannot answer one.
 
-Two answers to the same step at once land one and refuse the other. The answer's first write
-holds a claim on the run's answers and reads the run again inside its transaction. It writes
-nothing unless every answered step still waits in the block it was read in. The wait's record,
-the answer, the decision on its proposal and the runner's job land in that one transaction. The
-answer that loses is told the step was answered so already, or is refused. The command line's
-answer goes through the same check.
+Two decisions on one waiting run at once land one. The decisions are an answer to a step, and a
+pause or a cancellation that halts the run at its boundary. Each takes the claim
+`run.answer:<run>` in its first write and reads the run again inside that transaction. It writes
+nothing unless the stored run is still the run it read, so no stale copy of the run is written
+over another decision. The wait's record, the answer, the decision on its proposal and the
+runner's job land in that one transaction. An answer that loses reads the run again: it is told
+the step was answered so already, is refused where another answer or a halt came first, or is
+made again where something else changed the run. A pause or a cancellation that loses is asked
+again from the stored run. The command line's answer goes through the same check. Who may is
+checked before anything is said of a step, also of one answered already. A claim held past the
+store's bound on a wait for a lock is refused with "try again", writing nothing.
 
 This makes one sentence of *Where this promise ends* false for these surfaces: "Who may confirm a
 step or approve a raise is not checked: any identity the tenant knows may, until rights per role
@@ -159,7 +164,10 @@ A wait that names no role is addressed to the person on whose behalf the run act
 person has left, nobody can answer it over HTTP: an operator answers it on the command line. A
 command-line answer to several steps at once checks all of them in its first transaction and
 records the answer to each further step in a transaction of its own. An answer that races
-between those transactions is refused, not told it was answered so already. The quality history counts failures from the ledger; result defects are counted only for runs a
+between those transactions is refused, not told it was answered so already. The claim orders
+the answers, the pause and the cancellation only. Another write of a waiting run that does not
+take it — a deadline's escalation, a stop of its adapter — can still overwrite an answer that
+landed between its read and its write. The quality history counts failures from the ledger; result defects are counted only for runs a
 caller names, because nothing records them before `0.5.0`. The maturity threshold holds for the
 adapter the configuration resolves, not for every adapter that could serve the step. A person
 reporting an act performed at level 1 is trusted: Taktus does not check the act happened, and the
