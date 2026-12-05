@@ -2,9 +2,9 @@
 
 **Category:** DEFECT
 **Raised in:** the review of the web app's concept (DEC-0245), finding F1 of its security review
-**Issue:** opened with the pull request that corrects it; a defect is corrected, not asked
-(ADR-0017 §2). The issue exists because the fault let people read what they must not; it was
-opened only once its correction was proposed.
+**Issue:** #711, opened with the pull request that corrects it (#710); a defect is corrected,
+not asked (ADR-0017 §2). The issue exists because the fault let people read what they must not;
+it was opened only once its correction was proposed.
 
 ## 1. What this is about
 
@@ -80,4 +80,4 @@ alone; nothing marked the conversation's runs as one person's.
 content, their changes, their counts or their traces, on any path that asks the predicate.
 **What changed in substance:** nothing that was required; the code now holds what ADR-0325 §1
 and UC-1.14 already promised.
-**Recorded in:** this pull request
+**Recorded in:** #710
