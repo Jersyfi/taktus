@@ -8,7 +8,8 @@ It does on a cluster what `deploy/docker/start.py` does on one machine:
    with `--installed` the release is taken as it stands, and the clock starts now;
 2. waits for every deployment of the release's namespace to be rolled out;
 3. runs `taktusctl first start` in a pod of the control plane, which creates the first tenant and
-   its administrator and prints the account key once;
+   its first person, owner and administrator; the account key is printed once, where this
+   command's output is a terminal or `--show-key` asks for it;
 4. keeps the clock: every five seconds it asks `taktusctl first rehearsal`, in the same pod,
    whether the tenant's first rehearsal has finished, and writes what it measured to
    `deploy/k8s/first-process.json` (git ignores it).
@@ -99,6 +100,10 @@ class Cluster:
             *self.kubectl, "exec", self.pod(), "-c", CONTAINER, "--", "taktusctl", *arguments
         )
 
+    def on_the_host(self) -> str:
+        """How a person runs `taktusctl` in the pod this command used, from their workstation."""
+        return " ".join([*self.kubectl, "exec", self.pod(), "-c", CONTAINER, "--", "taktusctl"])
+
     def described(self) -> dict[str, object]:
         """The cluster as the record names it: its server version and its node count."""
         version = self.run("kubectl", "version", "--output=json")
@@ -126,6 +131,11 @@ def main(argv: list[str] | None = None) -> int:
         "--installed", action="store_true", help="the release is installed: start the clock"
     )
     parser.add_argument("--address", required=True, help="the web app's address, as opened")
+    parser.add_argument(
+        "--show-key",
+        action="store_true",
+        help="print the account key even where the output is not a terminal",
+    )
     parser.add_argument("--timeout", default="10m", help="how long a stage may take")
     parser.add_argument("--record", default=str(RECORD), help="where the measurement is written")
     parser.add_argument("--give-up-after", type=float, default=None, help="seconds; none: wait")
@@ -145,12 +155,16 @@ def main(argv: list[str] | None = None) -> int:
     if not cluster.pod():
         print("start: no running pod of the control plane was found; Taktus is not ready")
         return 2
-    made = cluster.taktusctl("first", "start", "--name", options.name, "--address", options.address)
+    made, tenant, lines = shared.first_start(
+        cluster.taktusctl,
+        options.name,
+        options.address,
+        show_key=shared.shows_key(options.show_key),
+        on_the_host=cluster.on_the_host(),
+    )
     shared.stage("creating the first tenant", made)
     marks["tenant_ready"] = shared.now()
-    lines = made.stdout.splitlines()
-    tenant = lines[0].removeprefix("tenant ").strip() if lines else ""
-    print("\n".join(lines[1:]))
+    print("\n".join(lines))
     print(
         "\nIn the web app, open the gallery, choose a first process and rehearse it. The clock "
         "runs until that rehearsal has finished. Ctrl-C stops the clock; Taktus keeps running."

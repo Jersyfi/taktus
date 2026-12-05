@@ -8,6 +8,17 @@ holds the right `tenant.administer`.
 An **identity** is a person as Taktus knows them. A **role** is a name for what people do, such as
 `finance-lead`. Taktus gives work, decisions and rights to roles, never to a person.
 
+Two roles exist from the first start. `make start` gives the person who installed them both
+(*Installing from nothing*, section 2.3):
+
+| Role | What it is for | Rights `make start` grants it |
+|---|---|---|
+| `owner` | the role Taktus addresses the tenant's own decisions to, and every person's step that names no role | none |
+| `administrator` | administers identities, their keys, roles and rights, channel links and quotas per unit; shapes the structure; creates projects for the whole company; pauses and cancels any run | `tenant.administer`, `structure.shape`, `project.company`, `run.steer` |
+
+Both can be handed on with the commands below. A tenant created with `taktusctl tenant create`
+starts with neither.
+
 ```bash
 taktusctl identity add idn_ada --role finance-lead --tenant <tenant>   # prints the account key once
 taktusctl identity roles idn_ada --role finance-lead --role payroll --tenant <tenant>   # replaces her roles
@@ -38,7 +49,8 @@ taktusctl identity rights --tenant <tenant>                            # every r
 | `agent.start`, `agent.answer`, `agent.take-over`, `agent.steer` | let a person's own agent start a process, answer a decision request, take over a running step, or send a running step a message |
 
 The first three are checked once any role of the tenant holds one of them. Until then,
-registration does not ask for them.
+registration does not ask for them. That is why `make start` grants none of them: granting one
+changes registration for every person of the tenant.
 
 ## The structure
 
