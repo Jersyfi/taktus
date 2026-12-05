@@ -105,9 +105,22 @@ Sharing a trace of such a run is refused, because the share asks the same predic
 
 **The private process.** The composition also names the conversation process private, once,
 when it wires the instance, from `TAKTUS_CONVERSATION_PROCESS`. That process is not offered to
-anyone to start by hand, not drawn, and not counted. Its runs stored before the mark existed
-are hidden by this rule alone. The only composition that serves a read is `taktusd`'s `wire`,
-which names the process before it serves; no other builds the HTTP surface.
+anyone to start by hand, not drawn, and not counted. When an instance starts with the process
+named, it marks every run of that process that carries no mark yet (`mark_earlier_turns`):
+the turns stored before the mark existed, and any a replica of an earlier release started. The
+migration cannot do it, because it does not know the name. The only composition that serves a
+read is `taktusd`'s `wire`, which names the process and marks the earlier turns before it
+serves; no other builds the HTTP surface.
+
+**No page ends on a turn.** A list of runs read a page at a time asks the store for unmarked
+runs only, so no page holds a turn and no cursor names one. The versions a list by process
+reads are counted over unmarked runs. The process level's pages and the stream's snapshot ask
+the same.
+
+**A request a turn raises is its person's.** A decision request raised by a marked run is
+addressed to the run's person alone (`private_to`, migration `0114`), whatever role decides it.
+No holder of that role lists it, reads it or answers it, and it reaches no channel. A
+remediation of a marked run is marked too.
 
 **No count and no case holds a turn.** The repository lists every run, because the engine, the
 conversation, a data-protection search and the tenant's export must find them all. Whatever
@@ -213,12 +226,14 @@ boundary if it resumed between the conversation's read and the cancel, and an an
 meanwhile may follow "no answer was formed". A limit held per unit counts a turn's use, as it
 must to hold; where a unit has one person, that count is a count about the person. A rehearsal
 of the conversation process finds no recording of its reads in a marked turn and is not
-rehearsed from one; an unmarked turn from before the mark can still serve as one.
+rehearsed from one.
 
-A turn stored before 2026-12-05 carries no mark. It stays hidden only while the setting
-`TAKTUS_CONVERSATION_PROCESS` names the same process: an operator who renames or removes it
-makes those earlier turns visible again. While a release before this one and this one run side
-by side, a turn the earlier release starts carries no mark either. A reader who read a turn
+A turn stored before 2026-12-05 is marked at the first start of this release with the setting
+`TAKTUS_CONVERSATION_PROCESS` naming its process. An instance started without the setting, or
+with another name, marks none of them, and they stay unmarked until a start names it. While a
+release before this one and this one run side by side, a turn the earlier release starts carries
+no mark until the next start. A person's own data-protection request does not yet find their
+conversation (#712). A reader who read a turn
 before 2026-12-05 keeps what was read. A turn cancelled because it waited is cancelled only once
 its person looks at the conversation again; until then it stays escalated or waiting, seen by
 nobody and asked of nobody. Where no steering is wired, it is not cancelled at all. A process a

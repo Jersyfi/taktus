@@ -54,6 +54,8 @@ class RaiseRequest:
     decider: str
     """The role that decides."""
     anchor: str | None = None
+    private_to: str | None = None
+    """The person whose conversation turn raises it: addressed to them alone (ADR-0325 §7)."""
 
 
 class Answering(Protocol):
@@ -110,6 +112,7 @@ class RaiseRequestHandler:
             anchor=command.anchor,
             raised_at=self._clock.now(),
             request=shaped,
+            private_to=command.private_to,
         )
         async with self._work.transaction(command.tenant):
             existing = await self._requests.get(command.tenant, command.id)

@@ -45,6 +45,11 @@ Nothing.
   out — a turn never becomes a measure, a training case or a recording. A process with a
   marked run has no figure, because the value ledger counts a process's runs by its entries.
   Today and the operation's pages read incidents through one filter.
+- **No page, request or remedy leaks a turn.** A list of runs asks the store for unmarked runs,
+  so no page and no cursor names a turn. A decision request a turn raises is addressed to its
+  person alone and reaches no channel. A remediation of a turn is marked too. The wrong-result
+  view of a turn is answered as none. The turns stored before the mark are marked when an
+  instance of this release starts with the conversation process named.
 - **Nobody is told of a turn.** An escalation of a turn is recorded as not sent, with the
   outcome `private`, and reaches neither the owner's channel nor `GET /owner/reports`. A run's
   answer in the channel its command came from is not said for a turn. An incident about a turn
@@ -67,8 +72,11 @@ Nothing.
   ordinary process's run is seen as before. `tests/components/reporting/test_visibility.py`
   holds the predicate.
 - **Who it affects.** Every instance that names a conversation process, from release 1.0's
-  conversation (ADR-0325) until this correction. Runs already stored are hidden at once, by
-  their process, while the setting names it. What a colleague read before is not undone.
+  conversation (ADR-0325) until this correction. Runs already stored are hidden at once by their
+  process, and marked at the first start of this release. What a colleague read before is not
+  undone.
+- **Found beside it, not fixed here.** A person's own data-protection request does not find
+  their conversation: #712.
 - **What it does not cover.** The ledger export, the command line, a data-protection search,
   telemetry, figures counted per adapter, and a platform alert that names a run by its
   identifier (ADR-0325, *Where this promise ends*).

@@ -252,7 +252,8 @@ class RepositoryLevelRecords:
     ) -> tuple[list[Run], Run | None]:
         """The runs of the version not yet ended — on the first page only — and a page of the
         newest ended ones, with the last of them where more follow (ADR-0319 §3)."""
-        of_version = {"process_version": (version,)}
+        # A turn of a person's conversation is never drawn, nor named as the page's last.
+        of_version = {"process_version": (version,), "private": (False,)}
         open_runs: list[Run] = []
         if page.after is None:
             open_runs = list(

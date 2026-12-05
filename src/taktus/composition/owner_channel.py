@@ -516,7 +516,12 @@ class OwnerChannelWiring:
         owner as a report. One that cannot be raised as a report stays on the control plane's
         surface, where it was raised, and the log says why."""
         channel = await self.channel.of(tenant)
-        if channel is None or request.decider not in channel.roles:
+        # A request of a person's conversation turn reaches no channel (ADR-0325 §7).
+        if (
+            channel is None
+            or request.private_to is not None
+            or request.decider not in channel.roles
+        ):
             return None
         shaped = request.request
         steps = []

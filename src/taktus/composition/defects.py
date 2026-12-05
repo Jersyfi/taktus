@@ -294,6 +294,8 @@ class Remedies:
                     org_unit=wrong.org_unit,
                     remedy=Remedy(incident_id=incident_id, run_id=wrong.id, step_id=step),
                     carried=carried,
+                    # A remedy of a turn of a person's conversation is theirs too (ADR-0325 §7).
+                    private=wrong.private,
                 )
             )
         except RunExists:

@@ -477,7 +477,10 @@ role it would tie the core to a model stack and the removal test would be lost.
   shows no incident about one, and `ConversationActs` cancels a turn that waits, as its person
   (`AgentSurface.end_private`). Every reader that counts, measures or learns from runs reads
   them through `run.domain.model.public`, which leaves a marked run out; `composition/figures.py`
-  gives a process with a marked run no figure.
+  gives a process with a marked run no figure. `mark_earlier_turns` (`composition/conversation.py`)
+  marks the turns stored before the mark when `wire` starts; a list of runs asks the store for
+  unmarked runs only; a decision request a marked run raises carries `private_to`, its person,
+  and `Request.is_for` addresses it to them alone.
 - **A message to a running step** is the `api` role's (`adapters/driving/rest/steering.py`, the
   MCP tool `steer_step` under the right `agent.steer`, and the chat's read-back in
   `composition/takeover_in_channel.py` with the phrasebooks' `steer_*` entries; ADR-0156). Each

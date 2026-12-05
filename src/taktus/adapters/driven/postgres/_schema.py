@@ -213,6 +213,8 @@ decision_request = Table(
     Column("reflection", Text),
     Column("decided_by", Text),
     _at("decided_at", nullable=True),
+    # The person of the conversation turn that raised it, its one reader (ADR-0325 §7).
+    Column("private_to", Text),
     PrimaryKeyConstraint("tenant", "id"),
     Index("decision_request_status", "tenant", "status"),
 )

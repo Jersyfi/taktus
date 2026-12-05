@@ -124,9 +124,9 @@ class Records:
                 for (version,) in await self._runs.count(tenant, ("process_version",))
                 if str(version).rpartition("@")[0] == scope.id
             ]
-            where: Where = {"process_version": versions}
+            where: Where = {"process_version": versions, "private": [False]}
         else:
-            where = {"state": NOT_ENDED}
+            where = {"state": NOT_ENDED, "private": [False]}
         read = list(await self._runs.newest(tenant, limit=limit + 1, where=where))
         return read[:limit], len(read) > limit
 

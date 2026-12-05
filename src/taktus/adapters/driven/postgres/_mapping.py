@@ -1278,6 +1278,7 @@ class DecisionRequestMapper:
                 "reflection": document.get("reflection"),
                 "decided_by": document.get("decided_by"),
                 "decided_at": _at(document.get("decided_at")),
+                "private_to": document.get("private_to"),
             },
         )
 
@@ -1300,6 +1301,7 @@ class DecisionRequestMapper:
                 "reflection": row.reflection,
                 "decided_by": row.decided_by,
                 "decided_at": _iso(row.decided_at),
+                "private_to": row.private_to,
             }
         )
 

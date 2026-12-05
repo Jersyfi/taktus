@@ -607,7 +607,7 @@ def _decisions(services: RestServices) -> APIRouter:
         found = await services.decision_queries.one(who.tenant, request_id)
         if found is None:
             return problem(404, f"no decision request {request_id!r}")
-        if found.request.decider not in who.roles:
+        if not found.request.is_for(who.identity, who.roles):
             return problem(403, f"{request_id} is addressed to the role {found.request.decider}")
         return JSONResponse(decision_view(found, who.identity))
 
@@ -961,14 +961,15 @@ def _reads(services: RestServices) -> APIRouter:
         if after is not None and mark is None:
             return problem(422, "`after` is not the `next` of a page")
         reader = _reader(who)
-        where: dict[str, list[str]] = {}
+        # A turn of a person's conversation never reaches a page, nor its cursor (ADR-0325 §7).
+        where: dict[str, list[Any]] = {"private": [False]}
         if state:
             where["state"] = [str(s) for s in state]
         async with services.work.transaction(reader.tenant):
             if process is not None:
                 where["process_version"] = await versions_run(services, reader.tenant, process)
             read = await services.runs.newest(
-                reader.tenant, limit=limit + 1, after=mark, where=where or None
+                reader.tenant, limit=limit + 1, after=mark, where=where
             )
         page = read[:limit]
         answer: dict[str, Any] = {
@@ -1085,7 +1086,7 @@ PAGE_MAXIMUM = 500
 async def versions_run(services: RestServices, tenant: str, process: str) -> list[str]:
     """The versions of a process that runs were created for, counted where the runs are stored:
     what a filter by process names (ADR-0319)."""
-    counted = await services.runs.count(tenant, ("process_version",))
+    counted = await services.runs.count(tenant, ("process_version",), where={"private": [False]})
     return sorted(
         str(version) for (version,) in counted if str(version).rpartition("@")[0] == process
     )

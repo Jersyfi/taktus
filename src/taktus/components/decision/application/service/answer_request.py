@@ -74,7 +74,7 @@ class AnswerRequestHandler:
         if request is None:
             raise UnknownRequest(command.tenant, command.request_id)
         decider = await self._deciders.place(command.tenant, command.identity)
-        if decider is None or request.decider not in decider.roles:
+        if decider is None or not request.is_for(command.identity, decider.roles):
             raise NotTheDecider(
                 f"{command.identity} does not hold the role {request.decider!r} that decides "
                 f"{request.id}"

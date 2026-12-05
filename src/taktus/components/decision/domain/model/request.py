@@ -12,6 +12,7 @@ the step and the request, and the precedent later cases are judged by. It is wri
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date, datetime
 
 from pydantic import Field
@@ -36,6 +37,16 @@ class Request(Value):
     option could be read from it."""
     decided_by: str | None = Field(default=None, min_length=1)
     decided_at: datetime | None = None
+    private_to: str | None = Field(default=None, min_length=1)
+    """The person whose conversation turn raised it (ADR-0325 §7): addressed to them alone,
+    whatever role decides; None for every other request."""
+
+    def is_for(self, identity: str, roles: Collection[str]) -> bool:
+        """Whether the request is addressed to the identity: its person alone where it is
+        private, otherwise every holder of the role that decides."""
+        if self.private_to is not None:
+            return identity == self.private_to
+        return self.decider in roles
 
     @property
     def status(self) -> DecisionStatus:

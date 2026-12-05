@@ -44,6 +44,7 @@ from taktus.adapters.driven.memory.queue import MemoryQueue
 from taktus.adapters.driven.models import StaticModelPool
 from taktus.adapters.driven.telemetry import NoTelemetry
 from taktus.adapters.driven.workers.pool import StaticWorkerPool
+from taktus.adapters.driving.rest.cursors import unmarked
 from taktus.components.command.application.service import CommissionPlanHandler
 from taktus.components.identity.domain.model import Right
 from taktus.components.process.application.service.register_version import (
@@ -55,13 +56,14 @@ from taktus.components.reporting.application.service import ConfigureChannel
 from taktus.components.reporting.domain.service import visibility
 from taktus.components.run.application.service import ResumeRun, RunEngine
 from taktus.components.run.domain.model import Cause, Run, RunState, RunSteering
+from taktus.components.run.ports import Draft, DraftOption
 from taktus.composition.agent_surface import AgentSurface
-from taktus.composition.conversation import ConversationActs
+from taktus.composition.conversation import ConversationActs, mark_earlier_turns
 from taktus.composition.escalations import EscalationWatch
 from taktus.ports.traces import TraceLine
 from taktus.shared.v1 import Command, Plan
 
-from .conftest import TENANT, Services
+from .conftest import TENANT, Services, a_run
 from .test_operation import missing
 from .test_step_trace import worked
 
@@ -606,3 +608,126 @@ async def test_an_ordinary_process_run_is_seen_as_before(client: Client) -> None
             if k not in ("POST /catalogue/{id}/start", "MCP start_process") and seen[k] != before[k]
         }
         assert changed == set(), (name, changed)
+
+
+async def test_a_colleagues_pages_reveal_nothing_of_a_turn_cursor_included(
+    client: Client,
+) -> None:
+    """Paging one run at a time, by process or not, a colleague reads no turn and no cursor
+    that names one: a turn never reaches a page, so no page ends on it."""
+    http, given, base = client
+    turns = Turns(given)
+    person = await turns.setup()
+    who = await given.identities.authenticate(person)
+    assert who is not None
+    ordinary = await turns.executed(
+        (await given.agent.start(who, "daily", {}, accept_demand=True)).id
+    )
+    turn = await a_turn(http, base, turns, person)
+    keys = await colleagues(given)
+    h = bearer(keys["idn_own"])
+    for params in ({"limit": "1"}, {"limit": "1", "process": CONVERSATION}):
+        listed: list[str] = []
+        cursors: list[str] = []
+        query = dict(params)
+        while True:
+            page = (await http.get(f"{base}/runs", params=query, headers=h)).json()
+            listed += [r["id"] for r in page["runs"]]
+            if "next" not in page:
+                break
+            cursors.append(page["next"])
+            query = {**params, "after": page["next"]}
+        assert turn.id not in listed, params
+        named = [mark.id for c in cursors if (mark := unmarked(c)) is not None]
+        assert turn.id not in named, (params, named)
+    assert listed == [] and cursors == [], "a page of the conversation process holds nothing"
+    everything = (await http.get(f"{base}/runs", params={"limit": "5"}, headers=h)).json()
+    assert [r["id"] for r in everything["runs"]] == [ordinary.id]
+
+
+def draft(run: str, request_id: str) -> Draft:
+    return Draft(
+        id=request_id,
+        run=run,
+        step="a",
+        class_="legal",
+        situation=f"Run {run} has reached step a, whose act is anchored.",
+        question="Does Taktus go ahead with step a?",
+        options=(
+            DraftOption(
+                id="A", proposal="Go ahead.", consequence="It acts.", recommended=True, reason="r"
+            ),
+            DraftOption(id="B", proposal="Do not.", consequence="It waits.", recommended=False),
+        ),
+        blocking=(run,),
+        due=AT.date(),
+        decider="finance.lead",
+    )
+
+
+async def test_a_request_raised_by_a_turn_is_addressed_to_its_person_alone(
+    client: Client,
+) -> None:
+    """A holder of the deciding role, the owner among them, neither lists, reads nor answers a
+    request a turn raised, and nothing of it reaches the owner's channel; its person does.
+    An ordinary run's request reaches the role as before."""
+    http, given, base = client
+    await colleagues(given)
+    keys: dict[str, str] = {}
+    for name, roles in (
+        ("idn_dbe", ("finance.lead",)),
+        ("idn_dow", ("owner", "finance.lead")),
+        ("idn_dad", ("admin", "finance.lead")),
+    ):
+        _, keys[name] = await given.identities.add(TENANT, name, (TENANT,), roles=roles)
+    _, person = await given.identities.add(TENANT, PERSON, (TENANT,), roles=("ops",))
+    turn = await a_run(given, "run_turn")
+    await a_run(given, "run_plain")
+    async with given.persistence.transaction(TENANT):
+        await given.runs.put(TENANT, turn.model_copy(update={"private": True, "identity": PERSON}))
+    await given.decisions.requests.raise_request(TENANT, draft("run_turn", "dr_turn"))
+    await given.decisions.requests.raise_request(TENANT, draft("run_plain", "dr_plain"))
+
+    for name in keys:
+        h = bearer(keys[name])
+        listed = (await http.get(f"{base}/decisions", headers=h)).json()
+        assert "dr_turn" not in json.dumps(listed) and "dr_plain" in json.dumps(listed), name
+        assert (await http.get(f"{base}/decisions/dr_turn", headers=h)).status_code == 403
+        answered = await http.post(
+            f"{base}/decisions/dr_turn/answer", json={"option": "A"}, headers=h
+        )
+        assert answered.status_code == 403, (name, answered.text)
+        agent = await given.identities.issue_agent_key(TENANT, name)
+        tools = await mcp(http, base, agent, "list_decisions")
+        assert "dr_turn" not in json.dumps(tools), name
+    assert not any("dr_turn" in said.text for said in given.deliveries.said)
+
+    mine = (await http.get(f"{base}/decisions", headers=bearer(person))).json()
+    assert "dr_turn" in json.dumps(mine) and "dr_plain" not in json.dumps(mine)
+    assert (await http.get(f"{base}/decisions/dr_turn", headers=bearer(person))).status_code == 200
+
+
+async def test_turns_stored_before_the_mark_are_marked_when_the_instance_starts(
+    client: Client,
+) -> None:
+    """A turn stored unmarked — before the mark, or by a replica of an earlier release — is
+    marked at the next start; another process's run is left as it is, and a second start
+    marks nothing more."""
+    http, given, base = client
+    turns = Turns(given)
+    person = await turns.setup()
+    who = await given.identities.authenticate(person)
+    assert who is not None
+    ordinary = await turns.executed(
+        (await given.agent.start(who, "daily", {}, accept_demand=True)).id
+    )
+    turn = await a_turn(http, base, turns, person)
+    async with given.persistence.transaction(TENANT):
+        await given.runs.put(TENANT, turn.model_copy(update={"private": False}))
+    assert await mark_earlier_turns((TENANT,), given.runs, given.persistence, CONVERSATION) == 1
+    assert await mark_earlier_turns((TENANT,), given.runs, given.persistence, CONVERSATION) == 0
+    async with given.persistence.transaction(TENANT):
+        marked = await given.runs.get(TENANT, turn.id)
+        left = await given.runs.get(TENANT, ordinary.id)
+    assert marked is not None and marked.private
+    assert left is not None and not left.private
