@@ -94,7 +94,7 @@ from taktus.components.reporting.domain.service.reports import Composed
 from taktus.components.reporting.domain.service.streams import StreamLanes, StreamMap
 from taktus.components.reporting.domain.service.variants import VariantsView
 from taktus.components.run.application.service import HandBack, SteerStep, TakeOver
-from taktus.components.run.domain.model import Run
+from taktus.components.run.domain.model import DemandToAccept, Run
 from taktus.components.value.application.service import Discoveries, ValueBases
 from taktus.components.value.domain.model import Figure, ValueProposal
 from taktus.components.value.domain.service.figures import Facts as ValueFacts
@@ -366,6 +366,23 @@ class StartRefused(Exception):
 
 class BuildRefused(Exception):
     """An act of building was not done; the message says why, and nothing changed (ADR-0324)."""
+
+
+ASK_AGAIN = "seen the demand, ask again with accept_demand true"
+"""What follows a demand a person's agent was refused with: how it is accepted (ADR-0299 §1)."""
+SAY_YES = "say that you accept it, and the act is read back with that demand"
+"""What follows a demand a person was refused with in the conversation, in their words."""
+
+
+class DemandRefused(BuildRefused):
+    """An act refused for a demand the person has not accepted (ADR-0299 §1). Said to a person
+    it ends in their words; `for_agent` ends in the argument their agent sets; `shown` is the
+    demand as `RunEngine.demand` gives it."""
+
+    def __init__(self, error: DemandToAccept) -> None:
+        super().__init__(f"{error}; {SAY_YES}")
+        self.for_agent = f"{error}; {ASK_AGAIN}"
+        self.shown = error.shown
 
 
 class Building(Protocol):
