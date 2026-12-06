@@ -29,7 +29,9 @@ Nothing further.
 
 ## 5. Options
 
-### Option A — as the owner said
+### Option A — one branch, a presentation that runs, a pull request on approval (recommended)
+
+### Option B — the five pull requests to `main` first, as DEC-0245 read it
 
 ## 6. What is blocked
 
@@ -42,7 +44,7 @@ In conversation.
 ## Outcome
 
 **Decided:** 2026-12-06
-**Answer:** the owner's words, their spelling corrected: "I need a local presentation of all
+**Answer:** Option A. The owner's words, their spelling corrected: "I need a local presentation of all
 changes together before I approve them that they are going to main. The local presentation
 should be a working prefilled scenario that I can take a look at. I wanted them to be built in
 the concept mode in a branch and only a final PR if I approve."
