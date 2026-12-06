@@ -372,7 +372,9 @@ role it would tie the core to a model stack and the removal test would be lost.
   provenance after it. `ProcessingEvidence` there hands the register's facts, the tenant's
   declarations and the ledger's `subject.*` entries to the reporting component's `evidence`,
   which draws the document; `taktusctl subject` and `taktusctl evidence` reach both
-  (ADR-0176). The stage view of a run for a
+  (ADR-0176), and `adapters/driving/rest/subjects.py` serves them to a role holding
+  `tenant.administer`, asked by `administering` of `rest/administration.py` as every
+  administrative route asks it (ADR-0176 §10). The stage view of a run for a
   participant (UC-6.15) is `domain/service/stages.py`, computed from the run level's facts on
   each request, served at `GET /levels/runs/{run}/stages`, and stores nothing. The governance component's
   `Stages` keeps a tenant's introduction in stages; `composition/stages.py` answers its ports —

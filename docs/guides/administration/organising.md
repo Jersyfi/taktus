@@ -43,7 +43,7 @@ taktusctl identity rights --tenant <tenant>                            # every r
 | `autonomy.set` | set the autonomy level of a new process, or approve a version that raises it |
 | `process.steer` | state the targets per process and figure; until a role holds it, the owner states them |
 | `run.steer` | pause or cancel a run that does not act on the person's behalf |
-| `tenant.administer` | administer identities, keys, roles, rights, channel links and unit quotas in the web app |
+| `tenant.administer` | administer identities, keys, roles, rights, channel links and unit quotas in the web app; answer data-protection requests and read the processing evidence |
 | `structure.shape` | name the levels of the structure, add units, place things in them |
 | `project.company` | create a project for the whole company |
 | `agent.start`, `agent.answer`, `agent.take-over`, `agent.steer` | let a person's own agent start a process, answer a decision request, take over a running step, or send a running step a message |

@@ -21,9 +21,16 @@ from taktus.adapters.driving.inventory import read_recorded
 
 
 def recorded(
-    ctx: typer.Context, state_dir: Path, tenants: str | Iterable[str], act: str, by: str | None
+    ctx: typer.Context,
+    state_dir: Path,
+    tenants: str | Iterable[str],
+    act: str,
+    by: str | None,
+    *,
+    request: str | None = None,
 ) -> None:
-    """Leave the read on each tenant's ledger, or exit with code 2."""
+    """Leave the read on each tenant's ledger, or exit with code 2. A read of one
+    data-protection request names the request."""
     wiring: Wiring = ctx.obj
     where = Path(os.path.expanduser(state_dir))
     read = [tenants] if isinstance(tenants, str) else list(tenants)
@@ -31,7 +38,9 @@ def recorded(
     async def opened() -> None:
         async with wiring.services(state_dir=where, worker_endpoint=DEFAULT_WORKER) as services:
             for tenant in read:
-                await read_recorded(services.ledger, services.work, tenant, act, by)
+                await read_recorded(
+                    services.ledger, services.work, tenant, act, by, request=request
+                )
 
     try:
         asyncio.run(opened())

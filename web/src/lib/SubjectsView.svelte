@@ -50,6 +50,7 @@
 
 	<form
 		class="prepare"
+		data-act="subject.prepare"
 		onsubmit={(e) => {
 			e.preventDefault();
 			if (subject.trim()) onPrepare(kind, subject.trim());
@@ -67,7 +68,7 @@
 	</form>
 
 	{#if open}
-		<article class="request" data-request={open.id} aria-label="Request {open.id}">
+		<article class="request" data-request={open.id} data-act="subject.show" aria-label="Request {open.id}">
 			<h2>{open.kind} — {open.state.replace('_', ' ')}</h2>
 			<p>
 				Holds {open.holds.runs} {open.holds.runs === 1 ? 'run' : 'runs'} and {open.holds.objects}
@@ -78,8 +79,8 @@
 			{:else}
 				<p class="reading">{sayBack(open)}</p>
 				<label class="check"><input type="checkbox" bind:checked /> I checked that the person asking is the subject, or may act for them.</label>
-				<button type="button" class="primary" disabled={busy || !checked} onclick={() => { onConfirm(open.id); checked = false; }}>Carry it out</button>
-				<button type="button" disabled={busy} onclick={() => onWithdraw(open.id)}>Withdraw</button>
+				<button type="button" class="primary" data-act="subject.confirm" disabled={busy || !checked} onclick={() => { onConfirm(open.id); checked = false; }}>Carry it out</button>
+				<button type="button" data-act="subject.withdraw" disabled={busy} onclick={() => onWithdraw(open.id)}>Withdraw</button>
 			{/if}
 			{#if file && href}
 				<p><a {href} download={file.name}>Save the export</a> — Taktus keeps no copy.</p>
@@ -87,7 +88,7 @@
 		</article>
 	{/if}
 
-	<ul class="list">
+	<ul class="list" data-act="subject.list">
 		{#each requests as r (r.id)}
 			<li data-line={r.id}>
 				<span class="id">{r.id}</span>

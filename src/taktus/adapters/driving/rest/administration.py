@@ -71,6 +71,20 @@ class UpdateBody(BaseModel):
     said: str = Field(default="", max_length=2000, description="Why, in your words.")
 
 
+async def administering(
+    services: RestServices, authenticated: Authenticated, authorization: str | None
+) -> Resolution | JSONResponse:
+    """The caller, if their roles hold `tenant.administer`; otherwise the refusal: `401` without
+    an identity, `403` without the right. Every route that needs the administrator's right asks
+    this, the data-protection requests among them (ADR-0176 §10)."""
+    who = await authenticated(services, authorization)
+    if who is None:
+        return problem(401, NEEDS_KEY)
+    if Right.ADMINISTER not in await services.identities.rights(who):
+        return problem(403, NOT_ADMIN)
+    return who
+
+
 def release() -> str:
     """The release of Taktus this process runs, as its package names it."""
     try:
@@ -95,12 +109,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     }
 
     async def admin(authorization: str | None) -> Resolution | JSONResponse:
-        who = await authenticated(services, authorization)
-        if who is None:
-            return problem(401, NEEDS_KEY)
-        if Right.ADMINISTER not in await services.identities.rights(who):
-            return problem(403, NOT_ADMIN)
-        return who
+        return await administering(services, authenticated, authorization)
 
     @routes.post(
         "/administration/identities",
