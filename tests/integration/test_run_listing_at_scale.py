@@ -14,6 +14,7 @@ stall over 0.5 s. Every page read in turn returns every run exactly once, newest
 from __future__ import annotations
 
 import asyncio
+import json
 import resource
 import sys
 import time
@@ -28,6 +29,7 @@ from sqlalchemy import text
 
 from taktus.adapters.driven.postgres import _schema as schema
 from taktus.adapters.driving.rest.app import PAGE_MAXIMUM
+from taktus.adapters.driving.rest.today import STEPS_READ
 from taktus.components.process.application.service.register_version import RegisterProcessVersion
 from taktus.components.run.domain.model import Checkpoint, Run, RunState, StepState
 from taktus.composition.daemon import Wired
@@ -254,6 +256,36 @@ async def seed_open(wired: Wired, tenant: str) -> None:
             ),
             {"t": tenant, "share": OPEN_SHARE},
         )
+        # As many again wait at level 2 for the reader to confirm their last step, so that
+        # the start page reads the steps that wait for its reader too (ADR-0039 as amended).
+        waiting = "substring(id from 5)::int % :share = :half"
+        await connection.execute(
+            text(
+                "UPDATE run SET state = 'waiting_human', identity = 'idn_reader', "  # noqa: S608
+                f"autonomy_level = 2 WHERE tenant = :t AND {waiting}"
+            ),
+            {"t": tenant, "share": OPEN_SHARE, "half": OPEN_SHARE // 2},
+        )
+        await connection.execute(
+            text(
+                "UPDATE step_run SET state = 'waiting_human', block = CAST(:block AS jsonb) "  # noqa: S608
+                "WHERE tenant = :t AND step_id = :last AND run_id IN "
+                f"(SELECT id FROM run WHERE tenant = :t AND {waiting})"
+            ),
+            {
+                "t": tenant,
+                "share": OPEN_SHARE,
+                "half": OPEN_SHARE // 2,
+                "last": f"step-{STEPS - 1}",
+                "block": json.dumps(
+                    {
+                        "account": "wait.human",
+                        "cause": "awaiting_confirmation",
+                        "since": AT.isoformat(),
+                    }
+                ),
+            },
+        )
 
 
 async def asked(http: httpx.AsyncClient, path: str, headers: dict[str, str]) -> int:
@@ -305,6 +337,9 @@ async def test_the_start_page_and_every_view_answer_within_the_budget_at_two_tho
             assert took < TOGETHER_SECONDS and stall < STALL_SECONDS, (took, stall)
             today = (await http.get("/levels/today", headers=headers)).json()
             assert today["counts"]["running_now"] == RUNS // OPEN_SHARE
+            assert today["counts"]["waiting_on_a_person"] == RUNS // OPEN_SHARE
+            assert today["marks"]["steps"] == {"waiting": STEPS_READ, "more": True}
+            assert [w["kind"] for w in today["waits"]] == ["step"] * 5
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         unit = 1 if sys.platform == "darwin" else 1024  # bytes on macOS, KiB on Linux
         print(f"peak resident memory of this process: {peak * unit / 1e6:.0f} MB")

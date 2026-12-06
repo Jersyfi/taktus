@@ -483,6 +483,19 @@ role it would tie the core to a model stack and the removal test would be lost.
   `adapters/driving/rest/wiring.py`. The engine places the message on the run's job
   (`ports/queue.py`, `ask_message`), and the runner holding it hands it to the worker with each
   renewal of its lease.
+- **A person's answer to a waiting step** is the `api` role's (`adapters/driving/rest/answering.py`,
+  ADR-0039 as amended): `GET /runs/{run}/waits` and `POST …/steps/{step}/confirm`, `/performed`,
+  `/reject`. It hands the run engine `AnswerStep` through the port `StepAnswers` of
+  `adapters/driving/rest/wiring.py`; the daemon's `Wired` gives the engine. Whom a wait is
+  addressed to is one rule, `components/run/domain/service/answering.py`, which the gate, the
+  run's waits and the start page's waits all read; the start page reads one page of the newest
+  runs that wait for a person. The answer is `ConfirmSteps` with a job, so a runner continues the
+  run; its first write checks, under the claim `run.answer:<run>` of the port `Claims`, that the
+  stored run is still the run it read, and a pause or cancellation at the boundary takes the same
+  claim, so of two decisions at once one lands. `ClaimTimedOut` answers `409` "Try again". The answers are a
+  person's own, not administrative acts (ADR-0279): `tests/adapters/rest/test_answering.py` holds
+  each to its command-line flag, its operation and its mark on the run page. No MCP tool answers
+  a step.
 - **A worker that connects outbound** is hosted by the `api` role
   (`adapters/driving/rest/relay.py`, ADR-0156) at `<prefix>/workers/<name>/relay`, admitted by
   its connect key. Its requests in flight live in the relay every instance shares

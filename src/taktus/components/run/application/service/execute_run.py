@@ -218,6 +218,8 @@ from taktus.components.run.domain.model import (
     MessageRefused,
     MlWork,
     NoConnector,
+    NotAwaiting,
+    NotYoursToAnswer,
     NoWorker,
     OutsideResidency,
     ParticipantWork,
@@ -268,6 +270,7 @@ from taktus.components.run.domain.model.stop import process_of
 from taktus.components.run.domain.model.work import PREDICT, SKILLS
 from taktus.components.run.domain.service import (
     anchoring,
+    answering,
     autonomy,
     blocked,
     checking,
@@ -597,8 +600,9 @@ class ConfirmSteps:
     run_id: str
     steps: tuple[StepId, ...]
     actor: str
-    """The person who answers. Who may answer is a right per role (UC-7.3); until rights per role
-    exist, any identity the tenant knows may."""
+    """The person who answers. Here the engine does not judge who may: the command line answers
+    as the operator who invoked it. The HTTP surface and the web app answer through `AnswerStep`,
+    which admits only the person the wait is addressed to (ADR-0039 as amended)."""
     tenant: Tenant
     performed: bool = False
     enqueue: bool = False
@@ -609,6 +613,34 @@ class ConfirmSteps:
     rejected: bool = False
     """The person rejects what the steps propose: nothing of them runs, and the run halts with
     cause `declined`. Resuming it proposes them again (ADR-0110)."""
+
+
+@dataclass(frozen=True)
+class AnswerStep:
+    """A person's answer to one step a run waits for, from a surface that names who answers and
+    the roles they hold (ADR-0039 as amended, DEC-0245). The answer is admitted only from the
+    person the wait is addressed to: a holder of the role it names, or, where it names none,
+    the person on whose behalf the run acts (`answering`). The run is always handed to a runner
+    with a job: the surface answers at once and executes nothing."""
+
+    run_id: str
+    step_id: StepId
+    answer: answering.Answer
+    actor: str
+    """The person who answers; the actor of the answer's ledger entry."""
+    roles: frozenset[str]
+    """The roles the person holds, as the surface resolved them."""
+    tenant: Tenant
+
+
+@dataclass(frozen=True)
+class Answered:
+    """What an answer came to: the run and the step as they stand now, and whether the step had
+    been answered so already, in which case nothing was written."""
+
+    run: Run
+    step: StepRun
+    already: bool
 
 
 @dataclass(frozen=True)
@@ -1421,7 +1453,20 @@ class RunEngine:
         request's cause, and a waiting run's pause is that halt. A run that executes, or is
         about to, keeps the request until its next step boundary, where `_execute` reads it; the
         step it is inside may finish up to its ceiling. Refused with `RunError`, writing
-        nothing, for a run that ended, was cancelled, or — for a pause — is halted already."""
+        nothing, for a run that ended, was cancelled, or — for a pause — is halted already.
+
+        The halt at the boundary is written only over the run as it was read, under the claim a
+        person's answer takes (`_unchanged`): where an answer landed in between, the ask is made
+        again from the stored run, so a cancellation never puts an answered step back to
+        waiting and an answer never undoes a cancellation (ADR-0039 as amended)."""
+        for _ in range(RACE_ATTEMPTS - 1):
+            try:
+                return await self._ask_steering_once(command)
+            except _SteeringRace:
+                continue
+        return await self._ask_steering_once(command)
+
+    async def _ask_steering_once(self, command: AskSteering) -> SteeringAsked:
         if self._steering is None:
             raise RunError("no steering store is wired: a run cannot be paused or cancelled")
         now = self._clock.now()
@@ -1464,6 +1509,7 @@ class RunEngine:
             actor=command.actor,
             before=({"kind": kind, "outcome": "asked", "actor": command.actor},),
             inside=lambda: self._put_steering(command.tenant, took),
+            guard=self._unchanged(run, _SteeringRace),
         )
         return SteeringAsked(run=run, steering=took, at_once=True)
 
@@ -1507,12 +1553,24 @@ class RunEngine:
                 answered.append((kind, step_run))
                 if decision is not None:
                     decisions[step_id] = decision
+            # The first write of the answer checks, under a claim on the run's answers, that the
+            # stored run is still the run as it was read: of two answers at once, or an answer
+            # and a pause or cancellation, one lands and the other writes nothing (ADR-0039 as
+            # amended).
+            guard: Callable[[], Awaitable[None]] | None = self._unchanged(run, _AnswerRace)
             run = self._corrected(run, decisions)
+            # The wait on a person ends with the answer, in the answer's first transaction.
+            # Its record names no one; the answer's own entry names who answered (ADR-0015,
+            # protective rule).
+            closed: list[dict[str, Any]] = []
             for _, step_run in answered:
-                # The wait on a person ends with the answer. Its record names no one; the
-                # answer's own entry names who answered (ADR-0015, protective rule).
-                run, _ = await self._close_block(run, run.step_run(step_run.step_id))
-            answered = [(k, s.model_copy(update={"block": None})) for k, s in answered]
+                record = await self._block_record(run, run.step_run(step_run.step_id))
+                if record is not None:
+                    closed.append(record)
+            answered = [
+                (k, s.model_copy(update={"block": None, "waiting_since": None, "waits": 0}))
+                for k, s in answered
+            ]
             for _, step_run in answered:
                 run = run.with_step_run(step_run)
             for index, (kind, step_run) in enumerate(answered):
@@ -1533,7 +1591,10 @@ class RunEngine:
                     actor=command.actor,
                     enqueue=job,
                     proposal=proposal,
+                    guard=guard,
+                    before=closed,
                 )
+                guard, closed = None, []
             for decision in decisions.values():
                 await self._counted(run, decision)
             if command.rejected:
@@ -1547,6 +1608,79 @@ class RunEngine:
                 return run
             run = await self._commit(run.to(RunState.RUNNING), "run.resumed", actor=command.actor)
             return await self._execute(run, command.stop_after, span)
+
+    async def answer(self, command: AnswerStep) -> Answered:
+        """A person's answer to one step, admitted only from the person its wait is addressed
+        to, then recorded and handed to a runner (`confirm` with a job). Who may is checked
+        first, before anything is said of the step. A repeat of an answer the step already had
+        changes nothing and says so; any other answer to a step that does not wait for it is
+        refused (ADR-0039 as amended). Where the run changed between reading and writing — a
+        counter of the wait, another step's answer — the answer is made again from the stored
+        run; where another answer to this step or a cancellation landed, it is not."""
+        for attempt in range(RACE_ATTEMPTS):
+            async with self._work.transaction(command.tenant):
+                run = await self._runs.get(command.tenant, command.run_id)
+            if run is None:
+                raise UnknownRun(command.run_id)
+            try:
+                step_run = run.step_run(command.step_id)
+            except KeyError:
+                raise UnknownRun(f"run {run.id!r} has no step {command.step_id!r}") from None
+            takes = answering.answers(step_run)
+            if not takes or run.state is not RunState.WAITING_HUMAN:
+                return await self._answered_already(run, step_run, command)
+            if not answering.may_answer(run, step_run, command.actor, command.roles):
+                raise _not_yours(step_run, answering.addressed_role(step_run))
+            if command.answer not in takes:
+                raise NotAwaiting(
+                    f"step {step_run.step_id!r} takes the answers {', '.join(takes)}, not "
+                    f"{command.answer}"
+                )
+            try:
+                run = await self.confirm(
+                    ConfirmSteps(
+                        run_id=run.id,
+                        steps=(step_run.step_id,),
+                        actor=command.actor,
+                        tenant=command.tenant,
+                        performed=command.answer == "performed",
+                        rejected=command.answer == "reject",
+                        enqueue=True,
+                    )
+                )
+            except _AnswerRace:
+                if attempt == RACE_ATTEMPTS - 1:
+                    raise
+                continue  # read the stored run again, and answer it or say what happened
+            return Answered(run=run, step=run.step_run(step_run.step_id), already=False)
+        raise AssertionError("unreachable: the last attempt returns or raises")
+
+    async def _answered_already(self, run: Run, step_run: StepRun, command: AnswerStep) -> Answered:
+        """The step waits for no answer here. Only the person it was addressed to, or who
+        answered it, is told anything of it; anyone else is refused as for a waiting step. The
+        same answer repeated is what happened: the newest answer the ledger holds for the step
+        is that answer. Anything else is refused."""
+        kinds = set(answering.ANSWERED_AS.values())
+        newest = next(
+            (
+                e
+                for e in reversed(await self._entries(run))
+                if e.kind in kinds and e.refs.step_id == step_run.step_id
+            ),
+            None,
+        )
+        role = answering.addressed_role(step_run) or answering.role_of(run, step_run.step_id)
+        answered_it = newest is not None and newest.refs.actor == command.actor
+        addressed = role in command.roles if role is not None else command.actor == run.identity
+        if not (answered_it or addressed):
+            raise _not_yours(step_run, role)
+        if newest is not None and newest.kind == answering.ANSWERED_AS[command.answer]:
+            return Answered(run=run, step=step_run, already=True)
+        said = f"; its last answer was {newest.kind}" if newest is not None else ""
+        raise NotAwaiting(
+            f"step {step_run.step_id!r} is {step_run.state} and the run is {run.state}: it does "
+            f"not wait for a person's answer here{said}"
+        )
 
     def _answer(
         self, run: Run, step_id: StepId, command: ConfirmSteps
@@ -5343,10 +5477,66 @@ class RunEngine:
         )
         return run, step_run.model_copy(update={"block": opened})
 
-    async def _close_block(self, run: Run, step_run: StepRun, **more: Any) -> tuple[Run, StepRun]:
+    def _unchanged(self, run: Run, race: type[RunError]) -> Callable[[], Awaitable[None]]:
+        """The check a write that decides a waiting run makes first inside its transaction — a
+        person's answer, a pause or a cancellation at the boundary: under the claim
+        `run.answer:<run>`, the stored run is still the run as it was read. Raises `race` where
+        anything wrote the run since; the transaction then writes nothing, and no stale copy of
+        the run is ever written over another's decision (ADR-0039 as amended). Without a claims
+        port the store's transaction alone orders the two (the memory store's reads never
+        suspend)."""
+
+        async def check() -> None:
+            if self._claims is not None:
+                await self._claims.hold(run.tenant, f"run.answer:{run.id}")
+            stored = await self._runs.get(run.tenant, run.id)
+            if stored != run:
+                raise race(
+                    f"run {run.id!r} changed while this was decided — another answer, a pause or "
+                    "a cancellation landed first; nothing of this one was recorded"
+                )
+
+        return check
+
+    async def _block_record(self, run: Run, step_run: StepRun) -> dict[str, Any] | None:
+        """The block the step is in, ended now, as the arguments of `_record` for the entry
+        that names its record: the record goes into the object store first. None for a step
+        that is not blocked. The caller writes the entry in the transaction that clears the
+        block from the step run, as `_close_block` does."""
+        open_block = step_run.block
+        if open_block is None and step_run.waiting_since is not None:
+            open_block = OpenBlock(
+                account=waiting.ACCOUNT, cause=block.AT_CAPACITY, since=step_run.waiting_since
+            )
+        if open_block is None:
+            return None
+        document = blocked.record(
+            open_block,
+            run_id=run.id,
+            step_id=step_run.step_id,
+            process_version=run.process_version,
+            until=self._clock.now(),
+        )
+        digest = await self._objects.put(_canonical(document))
+        cleared = step_run.model_copy(update={"block": None, "waiting_since": None, "waits": 0})
+        return {
+            "kind": blocked.RECORD_KIND,
+            "step": cleared,
+            "outcome": open_block.cause,
+            "digest": digest,
+        }
+
+    async def _close_block(
+        self,
+        run: Run,
+        step_run: StepRun,
+        guard: Callable[[], Awaitable[None]] | None = None,
+        **more: Any,
+    ) -> tuple[Run, StepRun]:
         """The block the step is in ended now. Its record goes into the object store, and
         `step.waited` names it by digest with the cause as outcome, in the transaction that
-        clears it from the step run. Nothing happens for a step that is not blocked."""
+        clears it from the step run. Nothing happens for a step that is not blocked. `guard`
+        is checked in that transaction before anything is written (`_commit`)."""
         open_block = step_run.block
         if open_block is None and step_run.waiting_since is not None:
             # A wait at capacity begun before a step run carried its block (migration 0018).
@@ -5371,6 +5561,7 @@ class RunEngine:
             step=step_run,
             outcome=open_block.cause,
             digest=digest,
+            guard=guard,
         )
         return run, step_run
 
@@ -8488,6 +8679,7 @@ class RunEngine:
         before: Sequence[Mapping[str, Any]] = (),
         after: Sequence[Mapping[str, Any]] = (),
         inside: Callable[[], Awaitable[None]] | None = None,
+        guard: Callable[[], Awaitable[None]] | None = None,
     ) -> Run:
         """One transaction: the run as it now is, and — when `kind` is given — the ledger entry
         that says what changed. Either both land or neither does. A step that finished with a
@@ -8500,9 +8692,13 @@ class RunEngine:
         decision on a proposal — outcome, action class, document digest — as `proposal.decided`,
         naming no person (ADR-0110). `before` and `after` are further entries, each the
         arguments of `_record`, recorded before and after the entry of `kind`; `inside` is a
-        write of the queue's that lands in the same transaction (ADR-0128)."""
+        write of the queue's that lands in the same transaction (ADR-0128); `guard` is a check
+        made first in the transaction, before anything is written: what it raises leaves the
+        transaction writing nothing (a person's answer, ADR-0039 as amended)."""
         run = run.model_copy(update={"updated_at": self._clock.now()})
         async with self._work.transaction(run.tenant):
+            if guard is not None:
+                await guard()
             await self._fence(run)
             if new and await self._runs.get(run.tenant, run.id) is not None:
                 raise RunExists(run.id)
@@ -8889,6 +9085,34 @@ class _Recount(Exception):
 
 type _Costs = Mapping[str, tuple[dict[str, float], dict[date, dict[str, float]]]]
 """Per unit limit: what its runs of the period cost, and what they cost per day."""
+
+
+class _AnswerRace(NotAwaiting):
+    """Another answer to the same step landed first: the check an answer's first write makes
+    inside its transaction found the step no longer waiting as it was read."""
+
+
+RACE_ATTEMPTS = 3
+"""How often an answer, a pause or a cancellation is made again from the stored run when the run
+changed between reading and writing it (`_unchanged`)."""
+
+
+def _not_yours(step_run: StepRun, role: str | None) -> NotYoursToAnswer:
+    """The refusal of a person a step's wait is not addressed to (ADR-0039 as amended)."""
+    if role is not None:
+        return NotYoursToAnswer(
+            f"step {step_run.step_id!r} waits for a person of the role {role}, which you do not "
+            "hold"
+        )
+    return NotYoursToAnswer(
+        f"step {step_run.step_id!r} waits for the person on whose behalf the run acts, and the "
+        "run does not act on yours"
+    )
+
+
+class _SteeringRace(RunError):
+    """The run changed between reading it and halting it at its boundary: an answer landed
+    first. The pause or cancellation is asked again from the stored run."""
 
 
 class _UnitRace(Exception):

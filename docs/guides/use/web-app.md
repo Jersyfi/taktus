@@ -42,3 +42,25 @@ may read on it.
 | | *Signals* | measured values against their expected range |
 | | *Administration* | identities, rights and units; for the people who administer Taktus |
 | | *Tenants* | the organisations on this installation; for its administrator |
+
+## A step that waits for you
+
+At autonomy level 2 a run waits for a person to confirm each step before it starts. At level 1
+Taktus does not execute an act; a person performs it and reports it performed. A step that waits
+for you is listed on *Today* under *Waits for you*. *Waits* says how many steps wait for you and
+links the list of every run that waits for a person. A step's link opens the run's page, where
+the step stands under *Waits for you* with its controls:
+
+- *Confirm* starts the step.
+- *I did it* reports that you performed the step by hand.
+- *Reject…* asks once more, then stops the step: nothing of it runs, and the whole run halts.
+  The web app cannot resume a halted run yet. For now an operator resumes it on the command
+  line: `taktusctl run --resume <run>`.
+
+The page says the answer beside the control. If the answer did not reach Taktus, the page says
+so and offers *Try again*.
+
+A step waits for one person or one role. A step that names a role waits for the people of that
+role. A step that names none waits for the person on whose behalf the run acts. Only they see
+the controls. The right to pause and cancel runs does not add them. The command line confirms
+the same steps: `taktusctl submit --resume <run> --approve <step>`.

@@ -117,5 +117,16 @@ class MessageRefused(RunError):
     (ADR-0156 §7). The message names which. Nothing was written."""
 
 
+class NotYoursToAnswer(RunError):
+    """A person answered a step whose wait is not addressed to them: it names a role they do
+    not hold, or, naming none, the run does not act on their behalf (ADR-0039 as amended).
+    Nothing was written."""
+
+
+class NotAwaiting(RunError):
+    """A person answered a step that does not wait for that answer: it waits for nothing, it
+    was answered otherwise, or it takes another answer. Nothing was written."""
+
+
 class UnknownTakeover(RunError):
     """No step of the run is held under the take-over named (ADR-0128)."""

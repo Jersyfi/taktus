@@ -2,7 +2,7 @@
 
 Pure: the records are read elsewhere and handed in as `Waiting`; this module orders them, cuts
 the list to its length and keeps every title to one line. Nothing here names a person: a wait
-names a request, a need, a report, a run or an alert.
+names a request, a need, a report, a run, a step of a run or an alert.
 """
 
 from __future__ import annotations
@@ -32,6 +32,9 @@ class WaitKind(StrEnum):
     """A run that escalated in the last day."""
     ALERT = "alert"
     """Something that needs a person's action now (ADR-0106)."""
+    STEP = "step"
+    """A step a run waits for, addressed to the reader: to confirm, to perform, or to report
+    performed (ADR-0039 as amended)."""
 
 
 class Waiting(Value):

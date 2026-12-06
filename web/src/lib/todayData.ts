@@ -14,7 +14,8 @@ export const WAITS_ON_TODAY = 5;
 
 /** `counts` as the surface answers it (ADR-0318 §1). */
 export interface Counts {
-	/** Decision requests addressed to the reader, open needs, open reports, alerts in effect. */
+	/** Decision requests addressed to the reader, open needs, open reports, alerts in effect, and
+	 * the steps of runs that wait for the reader's answer. */
 	waiting_for_you: number | null;
 	/** Runs working right now, by the run component's definition. */
 	running_now: number | null;
@@ -27,7 +28,7 @@ export interface Counts {
 	open_alerts: number | null;
 }
 
-export type WaitKind = 'decision' | 'need' | 'report' | 'failure' | 'alert';
+export type WaitKind = 'decision' | 'need' | 'report' | 'failure' | 'alert' | 'step';
 
 /** One thing that waits, as the surface lists it (ADR-0318 §2). */
 export interface WaitItem {
@@ -48,6 +49,9 @@ export interface Marks {
 	autonomy?: { below: number; raises: number };
 	findings?: { readable: false } | { readable: true; level: string; in_review: number };
 	operation?: OperationSummary;
+	/** The steps of runs that wait for the reader's answer, read from a page of the newest runs
+	 * that wait for a person; `more`: more runs wait than that page held. */
+	steps?: { waiting: number; more: boolean };
 }
 
 export interface TodayData {
@@ -60,6 +64,9 @@ export interface TodayData {
 	lines: Line[];
 	/** The operation's own sentence: that it runs as expected, or what needs a look (ADR-0121). */
 	operation: string | null;
+	/** The line for the steps that wait for the reader's answer; null where the surface said
+	 * nothing of them. */
+	steps: StepsLine | null;
 }
 
 interface TodayAnswer {
@@ -75,7 +82,8 @@ export const KIND_WORD: Record<WaitKind, string> = {
 	need: 'Need',
 	report: 'Report',
 	failure: 'Failure',
-	alert: 'Alert'
+	alert: 'Alert',
+	step: 'Step to answer'
 };
 
 const COUNTS: (keyof Counts)[] = ['waiting_for_you', 'running_now', 'waiting_on_a_person', 'failed_last_24h', 'open_incidents', 'open_alerts'];
@@ -119,6 +127,24 @@ export function linesOf(marks: Marks): Line[] {
 	return lines;
 }
 
+/** The line for the steps of runs that wait for the reader's answer: how many, and where every
+ * run that waits for a person is listed; each run's page answers its steps (ADR-0039 as
+ * amended). */
+export interface StepsLine {
+	href: string;
+	text: string;
+	waiting: boolean;
+}
+
+export function stepsLine(steps: Marks['steps']): StepsLine | null {
+	if (!steps) return null;
+	const n = steps.waiting;
+	const one = n === 1 && !steps.more;
+	const counted = steps.more ? `at least ${n}` : `${n}`;
+	const said = n === 0 && !steps.more ? 'none waits for you' : `${counted} wait${one ? 's' : ''} for you`;
+	return { href: '#/runs?state=waiting_human', text: `Steps to answer: ${said}; every run that waits for a person.`, waiting: n > 0 };
+}
+
 /** The destinations the navigation marks: a line that waits, an operation kind that is red. */
 export function destinationsOf(marks: Marks): string[] {
 	const found = new Set(linesOf(marks).filter((l) => l.waiting).map((l) => l.kind as string));
@@ -144,7 +170,8 @@ export function fromSurface(body: TodayAnswer): TodayData {
 		waits,
 		marks: destinationsOf(marks),
 		lines: linesOf(marks),
-		operation: marks.operation ? operationSentence(marks.operation) : null
+		operation: marks.operation ? operationSentence(marks.operation) : null,
+		steps: stepsLine(marks.steps)
 	};
 }
 
