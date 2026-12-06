@@ -80,7 +80,13 @@ time. It starts three containers: PostgreSQL, the database; Taktus; and the back
 backs up the database and the stored files every day (page *Restoring*). Taktus brings the
 database to its schema when it starts. Once Taktus answers that it is ready, the command creates
 your tenant and your identity in it (sections 4 and 5), and prints your **account key** once,
-with the address of the web app. Keep the key like a password.
+with the address of the web app. Keep the key like a password. You hold the roles `owner` and
+`administrator`: in the web app you add people and issue keys under *Administration*, read the
+instance under *Operation › Health*, and shape the *Structure* (page *Organising*).
+
+The key is printed only where the command's output is your terminal. Where you send the output
+to a file, the key is not printed, so that it does not stay in that file; the command then says
+how to issue a new one. `python3 deploy/docker/start.py --show-key` prints it in either case.
 
 The command then keeps a clock running, until your first rehearsal has finished (section 6.1).
 It prints how long that took from the moment you typed `make start`, and writes what it measured
@@ -88,7 +94,8 @@ to `deploy/docker/first-process.json`. That file holds times and the kind of mac
 nothing about you; it is never committed. `Ctrl-C` stops the clock; Taktus keeps running.
 
 `make start NAME="Example Software"` gives your tenant a name; without it, the tenant is called
-*My organisation*. Run on an instance that has a tenant already, the command creates nothing.
+*My organisation*. Run on an instance that has a tenant already, the command creates nothing
+and gives no role.
 `make up` does the same install without the tenant, the identity and the clock: sections 4 and
 5 are then done by hand.
 
@@ -282,6 +289,23 @@ and cannot show it again. Keep it like a password. If it is lost, this command i
 docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity key idn_admin --tenant <tenant>
 ```
 
+`make start` gave this identity the roles `owner` and `administrator`, and granted the role
+`administrator` the rights `tenant.administer`, `structure.shape`, `project.company` and
+`run.steer`. Added by hand, the identity holds no role yet. Give it the same:
+
+```bash
+docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity roles idn_admin --role owner --role administrator --tenant <tenant>
+docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity grant --role administrator --right tenant.administer --tenant <tenant>
+docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity grant --role administrator --right structure.shape --tenant <tenant>
+docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity grant --role administrator --right project.company --tenant <tenant>
+docker compose -f deploy/docker/compose.yml exec taktus taktusctl identity grant --role administrator --right run.steer --tenant <tenant>
+```
+
+The role `owner` is the role Taktus addresses the tenant's own decisions to, and every
+person's step that names no role. The role
+`administrator` administers people, keys, rights and the structure in the web app. Neither
+holds the three rights of a process; the page *Organising* says why.
+
 Open `http://localhost:8080/app/` in a browser on the same machine. Use the name `localhost`,
 not `127.0.0.1`: the browser keeps the sign-in only for `localhost` or for an address served
 over HTTPS. Paste the account key and sign in. The start page shows what your tenant holds,
@@ -290,7 +314,9 @@ which is nothing yet. The sign-in lasts twelve hours in every tab, or until *Sig
 ### 5.1 Name the owner
 
 The pages *Needs*, *Findings*, *Alerts* and *Backup* are read by the tenant's **owner** and the
-people the owner named. Until an owner is named, nobody reads them, and each of them says so.
+people the owner named. Holding the role `owner` is not enough: the owner is the identity the
+owner-facing channel names. Until it is named, nobody reads those pages, and each of them says
+so.
 The owner is named with the **owner-facing channel**: the conversation in a chat where what is
 needed from the owner reaches them (ADR-0045). It needs a connector of the capability
 `channel.chat`; the page *Configuring* names the settings for connectors. Write

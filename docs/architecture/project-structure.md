@@ -691,7 +691,9 @@ role it would tie the core to a model stack and the removal test would be lost.
   `GalleryActs` of `adapters/driving/rest/wiring.py`; the daemon's `Wired` gives the one it
   built. `ProposalActs` rehearses such a proposal on its trigger's inputs and commissions it as
   the first version. `taktusctl first start` and `first rehearsal`
-  (`adapters/driving/cli/first_command.py`) are what `make start`'s script calls.
+  (`adapters/driving/cli/first_command.py`) are what `make start`'s script calls. `first start`
+  gives the first person the roles `owner` and `administrator` through the identity
+  component's `IdentityDirectory.add` and `IdentityDirectory.grant`, as `taktusctl identity` does (ADR-0136 §6).
 - **The catalogue of signed adapters and bundles** (ADR-0175) is the catalog component's
   `domain/model/catalogue.py` (the index, the entry, the trusted key, the installation),
   `domain/service/catalogue.py` (the signed payload, the admission, the count after the

@@ -4,7 +4,9 @@ rehearsed process (UC-10.4, ADR-0136 §6, ADR-0228, #405).
 `deploy/k8s/start.py` runs against stand-ins for `helm` and `kubectl` on the path: they record
 what they were asked and answer as a cluster would, so the command's stages, the tenant it
 creates in a pod of the control plane, and the measurement it writes are proven without a
-cluster. The clock is `deploy/docker/start.py`'s, shared."""
+cluster. The clock is `deploy/docker/start.py`'s, shared. The account key is asked for and
+printed only where the output is a terminal or `--show-key` asks for it: here the output is a
+pipe (DEC-0245)."""
 
 from __future__ import annotations
 
@@ -39,7 +41,11 @@ if "pods" in args:
     sys.exit(0)
 if "exec" in args and "start" in args:
     print("tenant ten_first")
-    print("Your account key, shown once — keep it like a password: {key}")
+    if "--show-key" in args:
+        print("Your account key, shown once — keep it like a password: {key}")
+    else:
+        print("Your account key is not shown: this output is not a terminal. In a terminal, "
+              "taktusctl identity key idn_admin --tenant ten_first issues a new one.")
     print("Open https://taktus.example/app/ in your browser and sign in with it.")
     sys.exit(0)
 if "exec" in args and "rehearsal" in args:
@@ -97,7 +103,7 @@ def test_one_command_installs_creates_the_first_tenant_in_a_pod_and_measures(
         [
             sys.executable, str(SCRIPT), "--values", str(values), "--namespace", "taktus",
             "--address", "https://taktus.example/app/", "--record", str(record),
-            "--poll-seconds", "0.1", "--give-up-after", "60",
+            "--poll-seconds", "0.1", "--give-up-after", "60", "--show-key",
         ],
         env=env, capture_output=True, text=True, check=False, timeout=120,
     )  # fmt: skip
@@ -107,6 +113,7 @@ def test_one_command_installs_creates_the_first_tenant_in_a_pod_and_measures(
     assert f"--values {values}" in calls[0]
     created = next(c for c in calls if "first start" in c)
     assert "exec taktus-all-0 -c taktusd -- taktusctl first start" in created
+    assert created.endswith("--show-key"), "the key is asked for, since the caller asked"
     assert KEY in done.stdout, "the key is shown once to the person"
     measured = json.loads(record.read_text())
     assert KEY not in record.read_text(), "the record never holds the key"
@@ -139,3 +146,24 @@ def test_an_installed_release_is_taken_as_it_stands(tmp_path: Path) -> None:
     calls = (tmp_path / "calls.log").read_text()
     assert "helm" not in calls, "the release stands as it is"
     assert json.loads(record.read_text())["installed_before"] is True
+
+
+def test_the_key_is_neither_asked_for_nor_printed_where_the_output_is_not_a_terminal(
+    tmp_path: Path,
+) -> None:
+    env = stand_ins(tmp_path, finished=datetime.now(UTC) + timedelta(seconds=1))
+    record = tmp_path / "first-process.json"
+    done = subprocess.run(  # noqa: S603
+        [
+            sys.executable, str(SCRIPT), "--installed", "--address", "https://taktus.example/app/",
+            "--record", str(record), "--poll-seconds", "0.1", "--give-up-after", "60",
+        ],
+        env=env, capture_output=True, text=True, check=False, timeout=120,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = (tmp_path / "calls.log").read_text().splitlines()
+    created = next(c for c in calls if "first start" in c)
+    assert "--show-key" not in created
+    assert KEY not in done.stdout and "not shown" in done.stdout
+    host = "kubectl --namespace taktus exec taktus-all-0 -c taktusd -- taktusctl identity key"
+    assert host in done.stdout, "the command is the one a person types on their workstation"
