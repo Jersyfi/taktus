@@ -22,7 +22,7 @@ from fastapi import APIRouter, Header
 from fastapi.responses import Response
 
 from taktus.adapters.driving.rest.autonomy import autonomy_processes
-from taktus.adapters.driving.rest.operation import newest_daily, summary
+from taktus.adapters.driving.rest.operation import newest_daily, seen_incidents, summary
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.governance.domain.model import IncidentState
@@ -103,11 +103,7 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
     addressed = await services.decision_queries.addressed_to(tenant, reader.identity)
     owner = await services.owner_reports.may_read(tenant, reader.identity)
     reports: Sequence[Report] = await services.owner_reports.reports(tenant) if owner else ()
-    incidents = [
-        i
-        for i in await services.operation.incidents(tenant)
-        if visibility.may_see_process(reader, ProcessRef(id=i.process_id, tenant=i.tenant))
-    ]
+    incidents = await seen_incidents(services, reader)
     judged = [
         j
         for c, j in await services.operation.signals(tenant)
@@ -206,9 +202,11 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
 async def _counted(services: RestServices, reader: Reader) -> dict[str, int]:
     """The runs the reader may count, by state: one count where the runs are stored."""
     async with services.work.transaction(reader.tenant):
-        counted = await services.runs.count(reader.tenant, ("process_version", "state"))
+        counted = await services.runs.count(reader.tenant, ("process_version", "state", "private"))
     by_state: dict[str, int] = {}
-    for (version, state), n in counted.items():
+    for (version, state, private), n in counted.items():
+        if private:  # a turn of a person's conversation is counted by nobody (ADR-0325 §7)
+            continue
         process = str(version).rpartition("@")[0]
         if not visibility.may_see_process(
             reader, ProcessRef(id=process, tenant=reader.tenant)
@@ -278,7 +276,10 @@ async def _failures(services: RestServices, reader: Reader) -> list[Waiting]:
         run_id, version = entry.refs.run_id, entry.refs.process_version
         if run_id is None or version is None or entry.rehearsal:
             continue
-        ref = RunRef(id=run_id, tenant=reader.tenant, process_version=version)
+        async with services.work.transaction(reader.tenant):
+            run = await services.runs.get(reader.tenant, run_id)
+        private = run is not None and run.private
+        ref = RunRef(id=run_id, tenant=reader.tenant, process_version=version, private=private)
         if not visibility.may_see(reader, ref):
             continue
         newest[run_id] = Waiting(

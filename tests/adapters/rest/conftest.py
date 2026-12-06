@@ -273,6 +273,9 @@ class Services:
     built_agent: AgentSurface | None = None
     built_engine: RunEngine | None = None
     """The run engine a person's answer to a waiting step goes through (ADR-0039 as amended)."""
+    built_talking: ConversationActs | None = None
+    """Taktus's own conversation with a process named; None: the one `talking` builds, which
+    names none."""
     built_chains: ChainRuns | None = None
     """The chains across domains over this world's stores and a real run engine (ADR-0301)."""
     built_workspace: Workspace | None = None
@@ -404,7 +407,9 @@ class Services:
     def talking(self) -> ConversationActs:
         """Taktus's own conversation, over this world's stores; no conversation process is
         named, so a turn is refused (ADR-0325). `tests/composition/test_conversation.py` runs
-        one end to end."""
+        one end to end. A test that names a process sets `built_talking`."""
+        if self.built_talking is not None:
+            return self.built_talking
         return ConversationActs(
             conversations=self.conversations,
             building=self.building,

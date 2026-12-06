@@ -189,7 +189,9 @@ class StepTraces:
             return None
         async with self._work.transaction(reader.tenant):
             shared = list(await self._traces.shared_with(reader.tenant, run_id, step_id))
-        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        ref = RunRef(
+            id=run.id, tenant=run.tenant, process_version=run.process_version, private=run.private
+        )
         if not visibility.may_see_trace(reader, ref, shared):
             return None
         return run, step, shared

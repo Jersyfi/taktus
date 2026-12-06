@@ -86,6 +86,7 @@ from taktus.components.run.domain.model import (
     Deadline,
     DeadlineAction,
     DeadlineRule,
+    Run,
     Start,
     WorkingTime,
 )
@@ -139,11 +140,16 @@ class RequestsOfTheRun:
     """The run's decision port, answered from the decision component."""
 
     def __init__(
-        self, raising: RaiseRequestHandler, requests: Repository[Request], work: UnitOfWork
+        self,
+        raising: RaiseRequestHandler,
+        requests: Repository[Request],
+        work: UnitOfWork,
+        runs: Repository[Run] | None = None,
     ) -> None:
         self._raising = raising
         self._requests = requests
         self._work = work
+        self._runs = runs
         self._reported: Reported | None = None
 
     def report_to(self, reported: Reported) -> None:
@@ -151,6 +157,14 @@ class RequestsOfTheRun:
         self._reported = reported
 
     async def raise_request(self, tenant: Tenant, draft: Draft) -> None:
+        # A request of a person's conversation turn is addressed to that person alone and
+        # reported nowhere (ADR-0325 §7).
+        private_to = None
+        if self._runs is not None:
+            async with self._work.transaction(tenant):
+                run = await self._runs.get(tenant, draft.run)
+            if run is not None and run.private:
+                private_to = run.identity
         try:
             raised = await self._raising.execute(
                 RaiseRequest(
@@ -179,11 +193,12 @@ class RequestsOfTheRun:
                     due=draft.due,
                     decider=draft.decider,
                     anchor=draft.anchor,
+                    private_to=private_to,
                 )
             )
         except RequestNotRaised as error:
             raise NotRaised(str(error)) from error
-        if self._reported is not None:
+        if self._reported is not None and raised.private_to is None:
             await self._reported(tenant, raised)
 
     async def verdict(self, tenant: Tenant, request_id: str) -> Verdict | None:
@@ -467,7 +482,7 @@ def decision_wiring(
         anchors=AnchorsInForce(configurations, work, domains),
         configure=ConfigureAnchorsHandler(configurations, work, ledger, clock, domains),
         requests=RequestsOfTheRun(
-            RaiseRequestHandler(requests, work, ledger, clock, rules), requests, work
+            RaiseRequestHandler(requests, work, ledger, clock, rules), requests, work, of(Run)
         ),
         answer=AnswerRequestHandler(requests, work, ledger, clock, deciders),
         confirm=ConfirmRequestHandler(requests, register, work, ledger, clock, rules),

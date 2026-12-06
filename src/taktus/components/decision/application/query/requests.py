@@ -47,7 +47,7 @@ class DecisionQueries:
         async with self._work.transaction(tenant):
             requests = await self._requests.list(tenant)
         today = self._clock.now().date()
-        waiting = [r for r in requests if r.open and r.decider in decider.roles]
+        waiting = [r for r in requests if r.open and r.is_for(identity, decider.roles)]
         waiting.sort(key=lambda r: (r.request.due, r.raised_at))
         return [Addressed(r, r.overdue(today)) for r in waiting]
 

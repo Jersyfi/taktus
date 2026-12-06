@@ -32,7 +32,7 @@ from taktus.components.decision.application.service.rules import PrecedentRules
 from taktus.components.identity.application.service import IdentityDirectory
 from taktus.components.run.application.query import BlockedTime
 from taktus.components.run.application.query.measures import StepMeasures
-from taktus.components.run.domain.model import Run
+from taktus.components.run.domain.model import Run, public
 from taktus.components.run.domain.service import maturation
 from taktus.ports.persistence import Repository, Tenant, UnitOfWork
 from taktus.shared.v1 import Method
@@ -89,7 +89,7 @@ class MethodsOfTheRun:
             return []
         cases = {(s.process_version, s.step_id): s for s in await self._measures.steps(tenant)}
         async with self._work.transaction(tenant):
-            runs = await self._runs.list(tenant)
+            runs = public(await self._runs.list(tenant))  # no turn counts (ADR-0325 §7)
         methods: dict[tuple[str, str], Method] = {}
         for run in runs:
             for step in run.steps:

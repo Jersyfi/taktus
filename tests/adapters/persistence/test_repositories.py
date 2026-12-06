@@ -90,6 +90,7 @@ AGGREGATES: list[tuple[type[Any], Any]] = [
     (Plan, samples.plan),
     (Run, samples.run),
     (Run, samples.rehearsal_run),
+    (Run, samples.private_run),
     (AdapterMaturity, samples.adapter_maturity),
     (TriggerState, samples.trigger_state),
     (Identity, samples.identity),

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -442,6 +442,10 @@ class Run(Value):
     rehearsal: bool = False
     """A rehearsal (ADR-0030): no outward connector operation acts; each answers with the
     recorded response of an earlier real call, and every ledger entry of the run says so."""
+    private: bool = False
+    """A turn of a person's conversation (ADR-0325 §7): it carries the person's message, and no
+    reader sees the run, its content, its changes or a count of it. Set when the conversation
+    starts the run, and never changed."""
     bindings: Mapping[str, str] = Field(default_factory=dict)
     """Purposes bound to one configured model for this run alone, `{purpose: model.<member>}`:
     a model trial's case run (ADR-0149 §1). A bound purpose's chain is that model and no
@@ -653,6 +657,14 @@ class Run(Value):
             elif used.tokens_in or used.tokens_out:
                 unattributed.append(step_run.step_id)
         return by_model, tuple(unattributed)
+
+
+def public(runs: Iterable[Run]) -> list[Run]:
+    """The runs a count, a sum, a figure, a measure, a case or a recording may include: every
+    run but a turn of a person's conversation, by its own mark (ADR-0325 §7). The repository
+    lists every run, because the engine, the conversation, a data-protection search and the
+    tenant's export must find them all; whatever aggregates over runs reads them through this."""
+    return [run for run in runs if not run.private]
 
 
 def _counted(step_run: StepRun) -> ConsumptionQuantities | None:

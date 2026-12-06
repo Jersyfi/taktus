@@ -48,7 +48,7 @@ from taktus.components.process.domain.model import (
 )
 from taktus.components.process.domain.service.bundle import bundle_of, next_version
 from taktus.components.run.application.service import RunEngine, StartRun
-from taktus.components.run.domain.model import Run, RunState
+from taktus.components.run.domain.model import Run, RunState, public
 from taktus.composition.evaluations import Evaluations
 from taktus.ports.clock import Clock, Identifiers
 from taktus.ports.identity import IdentityResolver
@@ -387,7 +387,7 @@ class ProposalActs:
         async with self._work.transaction(tenant):
             runs = [
                 r
-                for r in await self._runs.list(tenant)
+                for r in public(await self._runs.list(tenant))
                 if r.process_version == proposal.base_ref and not r.rehearsal
             ]
         if not runs:

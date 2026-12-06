@@ -15,10 +15,12 @@ does the act.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 import yaml
 from fakes import FakeClock, FakeIdentifiers, FakeWorker
 from fakes.identity import directory
@@ -51,6 +53,7 @@ from taktus.components.process.application.service.register_version import (
 )
 from taktus.components.process.domain.model import Process, ProcessVersion, Proposal
 from taktus.components.reporting.domain.model import OwnerChannel
+from taktus.components.reporting.domain.service import visibility
 from taktus.components.run.application.service import ResumeRun, RunEngine
 from taktus.components.run.domain.model import Run, RunState
 from taktus.composition.agent_surface import AgentSurface
@@ -67,6 +70,14 @@ S09 = ROOT / "blueprints" / "self-operation" / "processes" / "S-09-conversation-
 TENANT = "t"
 WHO = "idn_ada"
 CHAT = IntakeReplyTo(channel="channel.chat", address="C1", thread="1.1")
+
+
+@pytest.fixture(autouse=True)
+def private() -> Iterator[None]:
+    """S-09 private, as the composition names the conversation process (ADR-0325 §7)."""
+    visibility.keep_private(("s09-conversation-turn",))
+    yield
+    visibility.keep_private(())
 
 
 def daily(triggers: list[dict[str, Any]] | None = None, name: str = "daily") -> dict[str, Any]:

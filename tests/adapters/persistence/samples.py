@@ -504,6 +504,12 @@ def rehearsal_run(id: str = "run_2", tenant: str = "t") -> Run:
     return run(id, tenant).model_copy(update={"rehearsal": True})
 
 
+def private_run(id: str = "run_3", tenant: str = "t") -> Run:
+    """The same run as a turn of a conversation (ADR-0325 §7): the mark survives the round
+    trip."""
+    return run(id, tenant).model_copy(update={"private": True})
+
+
 def trigger_state(tenant: str = "t") -> TriggerState:
     return TriggerState(
         id="six-times-seven:trg_0123456789abcdef0123",

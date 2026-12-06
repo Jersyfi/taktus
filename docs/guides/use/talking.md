@@ -10,7 +10,9 @@ You can talk to Taktus in four places. Taktus proposes; nothing is done until yo
 | **Your own agent** | an MCP client with your agent key | the tools below, within the rights of your roles |
 
 The web page and the chat are one conversation: what you started in one, you can continue in
-the other. Nobody else sees it.
+the other. In the web app nobody else sees it. In a chat, Taktus answers in the place you
+wrote: whoever can read that conversation or thread reads your message and the answer there, as
+they would any message. Taktus posts nothing of your conversation anywhere you did not write.
 
 ## How a conversation goes
 
@@ -23,8 +25,11 @@ A start that needs much of what remains of a limit is first answered with its es
 demand: the estimate and the share of which limit it reaches. Say that you accept it; Taktus
 then reads the start back with that demand, and your yes starts it.
 
-Each answer is formed by a run of its own, with its own budget, and shows in the ledger. The
-conversation answers only where the people who run Taktus switched it on
+Each answer is formed by a run of its own, with its own budget, and shows in the ledger. That
+run is listed nowhere as a run, to nobody, the owner and administrators included: you see your
+turns in the conversation, and no page, report or message shows them to anyone else
+(ADR-0325 §7). Where no answer can be formed — the model is unreachable — Taktus says so, and
+the run is cancelled; nobody else is asked to answer for it. The conversation answers only where the people who run Taktus switched it on
 (`TAKTUS_CONVERSATION_PROCESS`); otherwise the page says so.
 
 ## The fixed phrases of the chat

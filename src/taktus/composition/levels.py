@@ -172,7 +172,18 @@ class RepositoryLevelRecords:
                     if earlier:
                         path.append(max(earlier, key=lambda r: r.ledger_seq))
                 index += 1
-        return OriginFacts(tenant=tenant, run_id=run_id, step_id=step_id, records=tuple(path))
+            private: set[str] = set()
+            for run in {r.run_id for r in path}:
+                found = await self._runs.get(tenant, run)
+                if found is not None and found.private:
+                    private.add(run)
+        return OriginFacts(
+            tenant=tenant,
+            run_id=run_id,
+            step_id=step_id,
+            records=tuple(path),
+            private=frozenset(private),
+        )
 
     async def process(
         self,
@@ -194,8 +205,11 @@ class RepositoryLevelRecords:
                 return None
             if page is not None:
                 runs, older = await self._runs_of(tenant, found.ref, page)
-                counted = await self._runs.count(
-                    tenant, ("state",), where={"process_version": (found.ref,)}
+                # A turn of a person's conversation is never counted (ADR-0325 §7).
+                counted = _public(
+                    await self._runs.count(
+                        tenant, ("state", "private"), where={"process_version": (found.ref,)}
+                    )
                 )
             trials = await self._tried(tenant)
         return ProcessFacts(
@@ -238,7 +252,8 @@ class RepositoryLevelRecords:
     ) -> tuple[list[Run], Run | None]:
         """The runs of the version not yet ended — on the first page only — and a page of the
         newest ended ones, with the last of them where more follow (ADR-0319 §3)."""
-        of_version = {"process_version": (version,)}
+        # A turn of a person's conversation is never drawn, nor named as the page's last.
+        of_version = {"process_version": (version,), "private": (False,)}
         open_runs: list[Run] = []
         if page.after is None:
             open_runs = list(
@@ -264,7 +279,9 @@ class RepositoryLevelRecords:
         async with self._work.transaction(tenant):
             processes = list(await self._processes.list(tenant))
             versions = {v.ref: v for v in await self._versions.list(tenant)}
-            counted = await self._runs.count(tenant, ("process_version", "state"))
+            counted = _public(
+                await self._runs.count(tenant, ("process_version", "state", "private"))
+            )
             running = await self._runs.having(tenant, "step_runs.state", str(StepState.RUNNING))
             trials = await self._tried(tenant)
             entry = None if self._tenants is None else await self._tenants.get(tenant)
@@ -329,6 +346,17 @@ def statement_of(
     return Statement.model_validate(generated.as_document())
 
 
+def _public(counted: Mapping[tuple[Any, ...], int]) -> dict[tuple[Any, ...], int]:
+    """The counts grouped last by the private mark, without the private runs and without the
+    mark: a turn of a person's conversation is counted by nobody (ADR-0325 §7)."""
+    found: dict[tuple[Any, ...], int] = {}
+    for key, n in counted.items():
+        if key[-1]:
+            continue
+        found[key[:-1]] = found.get(key[:-1], 0) + n
+    return found
+
+
 def counts_of(tenant: Tenant, counted: Mapping[tuple[Any, ...], int]) -> tuple[RunCount, ...]:
     """The runs of each process version counted by state, as the overview counts them: whether
     a state works or waits is the run component's own definition, `WORKING` and `WAITING`. A
@@ -366,6 +394,7 @@ def at_version(run: Run) -> RunAtVersion:
         tenant=run.tenant,
         state=str(run.state),
         rehearsal=run.rehearsal,
+        private=run.private,
         running=tuple(s.step_id for s in run.step_runs if s.state is StepState.RUNNING),
         created_at=run.created_at,
         ended=run.state not in WORKING | WAITING,
@@ -382,6 +411,7 @@ def activity_of(run: Run) -> RunActivity:
         process_version=run.process_version,
         state=str(run.state),
         rehearsal=run.rehearsal,
+        private=run.private,
         running=tuple(
             RunningStep(
                 id=s.step_id,
@@ -436,6 +466,7 @@ def facts_of(
         process_version=run.process_version,
         state=str(run.state),
         rehearsal=run.rehearsal,
+        private=run.private,
         consumed=run.consumed(),
         steps=tuple(steps),
         created_at=run.created_at,

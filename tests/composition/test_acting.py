@@ -120,10 +120,14 @@ class Runs:
 
     def __init__(self, **versions: str) -> None:
         self._versions = versions
+        self.private: set[str] = set()
+        """The runs marked private: turns of a person's conversation (ADR-0325 §7)."""
 
     async def get(self, tenant: str, run_id: str) -> Any:
         version = self._versions.get(run_id)
-        return None if version is None else SimpleNamespace(process_version=version)
+        if version is None:
+            return None
+        return SimpleNamespace(process_version=version, private=run_id in self.private)
 
 
 class World:
@@ -346,6 +350,17 @@ async def test_a_wrong_result_is_followed_forward_across_processes_to_what_left(
     assert view.left == 1 and view.built_on == {"support@1": 1}
     hidden = await world.reads.wrong_result(TENANT, "bill-1", "fetch", frozenset({"support"}))
     assert hidden is None, "a run the reader may not see is answered as none"
+
+
+async def test_a_wrong_result_of_a_private_run_is_answered_as_none() -> None:
+    """A turn of a person's conversation is seen by no reader, whatever its process is called
+    (ADR-0325 §7)."""
+    world = await World().registered()
+    async with world.persistence.transaction(TENANT):
+        await world.provenance.append(TENANT, record("p0", "bill-1", "fetch", 1, "billing@1"))
+    assert await world.reads.wrong_result(TENANT, "bill-1", "fetch", EVERYTHING) is not None
+    world.reads._runs.private.add("bill-1")
+    assert await world.reads.wrong_result(TENANT, "bill-1", "fetch", EVERYTHING) is None
 
 
 async def test_the_views_act_on_nothing() -> None:

@@ -43,7 +43,12 @@ class LevelQueries:
         facts = await self._records.run(reader.tenant, run_id)
         if facts is None:
             return None
-        ref = RunRef(id=facts.id, tenant=facts.tenant, process_version=facts.process_version)
+        ref = RunRef(
+            id=facts.id,
+            tenant=facts.tenant,
+            process_version=facts.process_version,
+            private=facts.private,
+        )
         if not visibility.may_see(reader, ref):
             return None
         return run_level(facts)
@@ -54,7 +59,12 @@ class LevelQueries:
         facts = await self._records.run(reader.tenant, run_id)
         if facts is None:
             return None
-        ref = RunRef(id=facts.id, tenant=facts.tenant, process_version=facts.process_version)
+        ref = RunRef(
+            id=facts.id,
+            tenant=facts.tenant,
+            process_version=facts.process_version,
+            private=facts.private,
+        )
         if not visibility.may_see(reader, ref):
             return None
         return stage_view(facts)
@@ -79,7 +89,10 @@ class LevelQueries:
         seen = tuple(
             run
             for run in facts.runs
-            if visibility.may_see(reader, RunRef(id=run.id, tenant=run.tenant, process_version=ref))
+            if visibility.may_see(
+                reader,
+                RunRef(id=run.id, tenant=run.tenant, process_version=ref, private=run.private),
+            )
         )
         counted = visibility.may_count(
             reader, CountedRuns(tenant=facts.tenant, process_version=ref)
@@ -103,7 +116,13 @@ class LevelQueries:
             for r in facts.runs
             if visibility.may_see_process(reader, ProcessRef(id=r.process, tenant=r.tenant))
             and visibility.may_see(
-                reader, RunRef(id=r.id, tenant=r.tenant, process_version=r.process_version)
+                reader,
+                RunRef(
+                    id=r.id,
+                    tenant=r.tenant,
+                    process_version=r.process_version,
+                    private=r.private,
+                ),
             )
         )
         counts = tuple(
@@ -131,7 +150,10 @@ class LevelQueries:
             if visibility.may_see(
                 reader,
                 RunRef(
-                    id=record.run_id, tenant=facts.tenant, process_version=record.process_version
+                    id=record.run_id,
+                    tenant=facts.tenant,
+                    process_version=record.process_version,
+                    private=record.run_id in facts.private,
                 ),
             )
         )

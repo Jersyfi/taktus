@@ -60,7 +60,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
             run = await services.runs.get(who.tenant, run_id)
         if run is None:
             return False
-        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        ref = RunRef(
+            id=run.id, tenant=run.tenant, process_version=run.process_version, private=run.private
+        )
         return visibility.may_see(_reader(who), ref)
 
     @routes.get(

@@ -26,7 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import structlog
@@ -50,7 +50,7 @@ from taktus.composition.agent_surface import AgentSurface
 from taktus.composition.building import BuildActs
 from taktus.ports.connector import Intake
 from taktus.ports.identity import IdentityResolver, Resolution
-from taktus.ports.persistence import Repository, Tenant, UnitOfWork
+from taktus.ports.persistence import Queried, Repository, Tenant, UnitOfWork
 
 log = structlog.get_logger("taktusd")
 
@@ -143,6 +143,7 @@ class ConversationActs:
                 {"conversation": kept.id, "message": text},
                 channel=channel,
                 address=f"conversation:{kept.id}",
+                private=True,
             )
         except DemandToAccept as error:
             raise BuildRefused(f"this answer would need much of what remains: {error}") from error
@@ -256,7 +257,10 @@ class ConversationActs:
         return found, who
 
     async def _fresh(self, conversation: Conversation) -> Conversation:
-        """The conversation, with a run that ended without answering no longer thinking."""
+        """The conversation, with a run that ended without answering no longer thinking. A turn
+        never waits on another person: a run that escalated, halted or came to wait for a person
+        is said as "no answer was formed" and cancelled as its person, so that nobody else is
+        asked for it (ADR-0325 §7)."""
         if conversation.thinking is None:
             return conversation
         async with self._work.transaction(conversation.tenant):
@@ -270,6 +274,10 @@ class ConversationActs:
             f"No answer was formed: run {conversation.thinking} is {ended}.",
             run=conversation.thinking,
         )
+        if run is not None and run.private and str(run.state) != "finished":
+            who = await self._identities.identity(conversation.tenant, conversation.participant)
+            if who is not None:
+                await self._agent.end_private(who, run)
         return await self._conversations.get(conversation.tenant, conversation.id)
 
     async def _said_in_chat(
@@ -424,3 +432,39 @@ class ConversationInChat:
 def _key(*parts: str) -> str:
     digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:32]
     return f"taktus:conversation:{digest}"
+
+
+async def mark_earlier_turns(
+    tenants: Sequence[Tenant], runs: Queried[Run], work: UnitOfWork, process: str
+) -> int:
+    """Mark private every run of the conversation process that carries no mark yet: the turns
+    stored before the mark existed, and any a replica of an earlier release started while both
+    served (ADR-0325 §7). Run at every start, before anything serves; afterwards an earlier
+    turn no longer depends on the setting naming its process. How many runs were marked."""
+    marked = 0
+    for tenant in tenants:
+        async with work.transaction(tenant):
+            versions = [
+                str(version)
+                for (version,) in await runs.count(tenant, ("process_version",))
+                if str(version).rpartition("@")[0] == process
+            ]
+        while versions:
+            async with work.transaction(tenant):
+                page = await runs.newest(
+                    tenant,
+                    limit=MARK_PAGE,
+                    where={"process_version": versions, "private": [False]},
+                )
+                for run in page:
+                    await runs.put(tenant, run.model_copy(update={"private": True}))
+            marked += len(page)
+            if len(page) < MARK_PAGE:
+                break
+    if marked:
+        log.info("earlier turns marked private", runs=marked, process=process)
+    return marked
+
+
+MARK_PAGE = 200
+"""How many unmarked turns one transaction marks."""

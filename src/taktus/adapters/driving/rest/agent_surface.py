@@ -110,7 +110,13 @@ class Call:
         async with self.services.work.transaction(self.who.tenant):
             run = await self.services.runs.get(self.who.tenant, run_id)
         if run is None or not visibility.may_see(
-            reader, RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+            reader,
+            RunRef(
+                id=run.id,
+                tenant=run.tenant,
+                process_version=run.process_version,
+                private=run.private,
+            ),
         ):
             raise Refused(f"no run {run_id!r} that you may see")
         return run
@@ -186,7 +192,7 @@ async def _list_runs(call: Call) -> Json:
     who = call.who
     reader = Reader(tenant=who.tenant, identity=who.identity, roles=who.roles, unseen=who.unseen)
     async with call.services.work.transaction(who.tenant):
-        read = await call.services.runs.newest(who.tenant, limit=limit)
+        read = await call.services.runs.newest(who.tenant, limit=limit, where={"private": [False]})
     return {
         "runs": [
             {
@@ -198,7 +204,13 @@ async def _list_runs(call: Call) -> Json:
             }
             for run in read
             if visibility.may_see(
-                reader, RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+                reader,
+                RunRef(
+                    id=run.id,
+                    tenant=run.tenant,
+                    process_version=run.process_version,
+                    private=run.private,
+                ),
             )
         ]
     }
@@ -218,7 +230,7 @@ async def _list_decisions(call: Call) -> Json:
 async def _get_decision(call: Call) -> Json:
     request_id = call.text("request_id")
     found = await call.services.decision_queries.one(call.who.tenant, request_id)
-    if found is None or found.request.decider not in call.who.roles:
+    if found is None or not found.request.is_for(call.who.identity, call.who.roles):
         raise Refused(f"no decision request {request_id!r} addressed to you")
     return decision_view(found, call.who.identity)
 
