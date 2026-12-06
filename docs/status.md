@@ -26,7 +26,8 @@ Package F (DEC-0239) follows the beta: short reports, a fast web app, picture fi
 on a switch, conversation in Taktus and from a person's own agent, and the second tenant's
 template completed. The navigation shows every destination, none folded away (DEC-0242), and the
 sign-in stands alone, without the frame (DEC-0243). The web app is reworked as the concept of 2026-12-05 works it out,
-in stages, beginning with five repairs on `main` (DEC-0245). The first person of a new instance is the tenant's `owner` and
+in stages, on the branch `concept/web-app-rework`; it reaches `main` only as a pull request the owner
+approved after seeing it run (DEC-0245, DEC-0249). The first person of a new instance is the tenant's `owner` and
 `administrator`: `make start` makes them so, and prints their key only where a person reads it.
 
 Each milestone keeps where it stands in a file of its own, so that two pull requests on
