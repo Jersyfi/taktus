@@ -7929,6 +7929,10 @@ paths:
           description: No account key, or one that proves no identity.
           content:
             application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
+          content:
+            application/problem+json: {}
         '422':
           description: A parameter does not validate.
           content:
@@ -7970,6 +7974,10 @@ paths:
           description: Conflict
         '401':
           description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
           content:
             application/problem+json: {}
         '422':
@@ -8015,6 +8023,10 @@ paths:
             application/problem+json: {}
         '401':
           description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
           content:
             application/problem+json: {}
         '422':
@@ -8073,6 +8085,10 @@ paths:
           description: No account key, or one that proves no identity.
           content:
             application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
+          content:
+            application/problem+json: {}
         '422':
           description: A parameter does not validate.
           content:
@@ -8118,6 +8134,10 @@ paths:
           description: No account key, or one that proves no identity.
           content:
             application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
+          content:
+            application/problem+json: {}
         '422':
           description: A parameter does not validate.
           content:
@@ -8148,6 +8168,10 @@ paths:
               schema: {}
         '401':
           description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
           content:
             application/problem+json: {}
         '422':

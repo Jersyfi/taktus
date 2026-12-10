@@ -266,6 +266,54 @@ ACTS: tuple[Act, ...] = (
         "/administration/update",
         "health",
     ),
+    Act(
+        "subject.list",
+        "the data-protection requests",
+        ("subject", "list"),
+        "get",
+        "/subjects/requests",
+        "subjects",
+    ),
+    Act(
+        "subject.prepare",
+        "prepare a data-protection request",
+        ("subject", "prepare"),
+        "post",
+        "/subjects/requests",
+        "subjects",
+    ),
+    Act(
+        "subject.show",
+        "one data-protection request with its holdings",
+        ("subject", "show"),
+        "get",
+        "/subjects/requests/{request_id}",
+        "subjects",
+    ),
+    Act(
+        "subject.confirm",
+        "carry a data-protection request out",
+        ("subject", "confirm"),
+        "post",
+        "/subjects/requests/{request_id}/confirm",
+        "subjects",
+    ),
+    Act(
+        "subject.withdraw",
+        "withdraw a data-protection request",
+        ("subject", "withdraw"),
+        "post",
+        "/subjects/requests/{request_id}/withdraw",
+        "subjects",
+    ),
+    Act(
+        "subject.evidence",
+        "the processing evidence",
+        ("evidence",),
+        "get",
+        "/evidence",
+        "subjects/evidence",
+    ),
 )
 
 READS = frozenset(
@@ -279,6 +327,9 @@ READS = frozenset(
         "adapter.list",
         "backup.list",
         "instance.health",
+        "subject.list",
+        "subject.show",
+        "subject.evidence",
     }
 )
 """The acts that read: each is answered and leaves `administration.read` (NTC-0273)."""
@@ -287,10 +338,17 @@ NAMED = {a.name for a in ACTS}
 
 
 async def read_recorded(
-    ledger: Ledger, work: UnitOfWork, tenant: Tenant, act: str, by: str | None
+    ledger: Ledger,
+    work: UnitOfWork,
+    tenant: Tenant,
+    act: str,
+    by: str | None,
+    *,
+    request: str | None = None,
 ) -> None:
     """A read act as a ledger entry of the tenant read: who read, and which act, with nothing of
-    what was read (UC-10.2 §2, NTC-0273)."""
+    what was read (UC-10.2 §2, NTC-0273). A read of one data-protection request names the
+    request, never its subject, as every `subject.*` entry does (ADR-0176 §7, §10)."""
     if act not in READS:
         raise ValueError(f"{act!r} is not an administrative act that reads")
     async with work.transaction(tenant):
@@ -298,7 +356,7 @@ async def read_recorded(
             tenant,
             Fact(
                 kind=READ,
-                refs=LedgerRefs(tenant=tenant, actor=by, action=act),
+                refs=LedgerRefs(tenant=tenant, actor=by, action=act, subject_request_id=request),
                 outcome="read",
             ),
         )

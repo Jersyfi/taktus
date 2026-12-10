@@ -5,6 +5,7 @@ nothing (ADR-0295, ADR-0296, UC-10.2)."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -92,6 +93,9 @@ READ_COMMANDS: dict[str, tuple[str, ...]] = {
     "adapter.list": ("conformance", "list"),
     "backup.list": ("backup", "list"),
     "instance.health": ("health",),
+    "subject.list": ("subject", "list"),
+    "subject.show": ("subject", "show", "{request}"),
+    "subject.evidence": ("evidence",),
 }
 
 
@@ -102,8 +106,12 @@ def test_every_act_that_reads_is_a_ledger_entry_on_the_command_line(tmp_path: Pa
     the HTTP surface calls."""
     assert set(READ_COMMANDS) == READS
     state = tmp_path / "state"
+    prepared = ctl(state, "subject", "prepare", "--kind", "access", "--subject", "cust-1")
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
+    request = json.loads(prepared.stdout)["id"]
     for act, words in READ_COMMANDS.items():
-        done = ctl(state, *words, "--identity", "idn_reader")
+        filled = [w.replace("{request}", request) for w in words]
+        done = ctl(state, *filled, "--identity", "idn_reader")
         assert done.returncode in (0, 1), f"{act}: {done.stdout}{done.stderr}"
 
     async def read() -> list[tuple[str | None, str | None, str | None]]:
@@ -112,6 +120,11 @@ def test_every_act_that_reads_is_a_ledger_entry_on_the_command_line(tmp_path: Pa
         ) as services:
             async with services.work.transaction("default"):
                 found = await services.ledger.entries("default")
-        return [(e.refs.action, e.refs.actor, e.content_digest) for e in found if e.kind == READ]
+        reads = [e for e in found if e.kind == READ]
+        assert {e.refs.subject_request_id for e in reads if e.refs.action == "subject.show"} == {
+            request
+        }, "a read of one request names the request"
+        assert "cust-1" not in str([e.document() for e in reads]), "and never the subject"
+        return [(e.refs.action, e.refs.actor, e.content_digest) for e in reads]
 
     assert sorted(asyncio.run(read())) == sorted((act, "idn_reader", None) for act in READ_COMMANDS)

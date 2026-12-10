@@ -12,12 +12,15 @@ import httpx
 import pytest
 
 from taktus.adapters.driving.inventory import ACTS, READ, READS
+from taktus.components.governance.application.service import PrepareRequest
+from taktus.components.governance.domain.model import RequestKind
 from taktus.components.identity.domain.model import Right
 from taktus.components.reporting.application.service import ConfigureChannel
 from taktus.components.reporting.domain.model.acting import Register
 from taktus.ports.configuration import Secret
 
 from .conftest import TENANT, Services
+from .test_subjects import wire
 
 type Client = tuple[httpx.AsyncClient, Services, str]
 
@@ -53,6 +56,9 @@ WRITES: dict[str, str] = {
     "structure.knowledge": "structure.knowledge_configured",
     "project.create": "project.created",
     "instance.update": "administration.prepared",
+    "subject.prepare": "subject.request_prepared",
+    "subject.confirm": "subject.erased",
+    "subject.withdraw": "subject.request_withdrawn",
 }
 """The entry each act that changes something leaves, by the use case it calls."""
 
@@ -71,7 +77,8 @@ def bearer(key: str) -> dict[str, str]:
 
 async def world(given: Services) -> dict[str, str]:
     """An administrator holding every administrative right, the instance's key, a linked
-    account, and the administrator as the owner who reads the backup."""
+    account, the administrator as the owner who reads the backup, and one prepared
+    data-protection request."""
     _, key = await given.identities.add(TENANT, ADMIN, (TENANT,), roles=("admin",))
     for right in (Right.ADMINISTER, Right.SHAPE_STRUCTURE):
         await given.identities.grant(TENANT, "admin", right)
@@ -79,6 +86,10 @@ async def world(given: Services) -> dict[str, str]:
     await given.linked()
     given.administration_key = Secret(INSTANCE_KEY)
     given.views = Views()
+    wire(given)
+    await given.requested.prepare(
+        PrepareRequest(tenant=TENANT, kind=RequestKind.ERASURE, subject="cust-1"), by=ADMIN
+    )
     await given.owner.configure.execute(
         ConfigureChannel(
             tenant=TENANT,
@@ -103,6 +114,9 @@ def call(method: str, path: str, body: Any = None, *, instance: bool = False) ->
         if "{link}" in path:
             [link] = [x.id for x in await given.identities.links(TENANT) if x.active]
             resolved = path.replace("{link}", link)
+        elif "{request_id}" in path:
+            [request] = [r.id for r in await given.requested.list(TENANT)]
+            resolved = path.replace("{request_id}", request)
         else:
             resolved = path.replace("{tenant}", TENANT)
         headers = bearer(INSTANCE_KEY if instance else key)
@@ -143,6 +157,14 @@ CALLS: dict[str, Call] = {
     "backup.list": call("GET", "/backup"),
     "instance.health": call("GET", "/administration/health"),
     "instance.update": call("POST", "/administration/update", {"to": "1.0.1"}),
+    "subject.list": call("GET", "/subjects/requests"),
+    "subject.prepare": call("POST", "/subjects/requests", {"kind": "access",
+                                                           "subject": "cust-2"}),
+    "subject.show": call("GET", "/subjects/requests/{request_id}"),
+    "subject.confirm": call("POST", "/subjects/requests/{request_id}/confirm",
+                            {"identity_checked": True}),
+    "subject.withdraw": call("POST", "/subjects/requests/{request_id}/withdraw"),
+    "subject.evidence": call("GET", "/evidence"),
 }  # fmt: skip
 
 
