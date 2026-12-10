@@ -26,6 +26,7 @@ from fastapi import APIRouter, Header, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from taktus.adapters.driving.rest.guards import sees_process
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.command.application.service import (
@@ -127,15 +128,18 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     @routes.get(
         "/plans/templates",
         summary="What a guided answer may choose",
-        description="The tenant's process versions, by name, with the level each runs at and "
-        "its steps (ADR-0238 §2).",
+        description="The tenant's process versions you may see, by name, with the level each "
+        "runs at and its steps (ADR-0238 §2, UC-6.4).",
         responses={200: {"description": "The templates."}, **common},
     )
     async def templates(authorization: str | None = Header(default=None)) -> JSONResponse:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
-        return JSONResponse({"templates": await services.planning.templates(who.tenant)})
+        listed = await services.planning.templates(who.tenant)
+        # A version of a process the reader may not see is absent, as from every list (UC-6.4).
+        seen = [t for t in listed if sees_process(who, str(t["ref"]).rsplit("@", 1)[0])]
+        return JSONResponse({"templates": seen})
 
     @routes.post(
         "/plans",

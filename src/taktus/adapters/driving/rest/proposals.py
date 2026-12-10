@@ -5,8 +5,9 @@
 - `GET /processes/{process_id}/proposals/{proposal_id}` — one proposal, with its difference.
 - `POST /processes/{process_id}/proposals/{proposal_id}/discard` — an open proposal, discarded.
 
-Each needs an account key in `Authorization: Bearer`. A process of another tenant, or one that
-does not exist, is answered `404` alike. Until rights per role exist (UC-7.3), an identity the
+Each needs an account key in `Authorization: Bearer`. A process of another tenant, one the
+reader may not see, or one that does not exist, is answered alike: `404`, and an empty list
+where a list is asked (UC-6.4). Until rights per role exist (UC-7.3), an identity the
 tenant knows may propose, as it may register a version by hand. Nothing here registers anything.
 """
 
@@ -19,6 +20,7 @@ from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from taktus.adapters.driving.rest.guards import hidden_process, sees_process
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.process.application.service.proposals import ProposalError, Propose
@@ -113,6 +115,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
         if body.bundle is None:
             if body.request is None:
                 return problem(422, "give the changed bundle, or the change in your own words")
@@ -150,6 +154,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if not sees_process(who, process_id):
+            return JSONResponse({"proposals": []})
         found = await services.proposals.of_process(who.tenant, process_id)
         return JSONResponse({"proposals": [_view(p) for p in found]})
 
@@ -169,6 +175,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
         try:
             found = await services.proposals.get(who.tenant, process_id, proposal_id)
         except ProposalError as error:
@@ -198,6 +206,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
         try:
             discarded = await services.proposals.discard(who.tenant, process_id, proposal_id)
         except ProposalError as error:
@@ -275,6 +285,8 @@ def acts_router(services: RestServices, authenticated: Authenticated) -> APIRout
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
         try:
             proposal, run = await services.proposal_acts.rehearse(
                 who.tenant, process_id, proposal_id, who.identity, body.inputs
@@ -306,6 +318,8 @@ def acts_router(services: RestServices, authenticated: Authenticated) -> APIRout
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
         try:
             version = await services.proposal_acts.commission(
                 who.tenant,
@@ -339,6 +353,8 @@ def acts_router(services: RestServices, authenticated: Authenticated) -> APIRout
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
         try:
             version = await services.proposal_acts.rollback(
                 who.tenant,

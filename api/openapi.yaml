@@ -105,11 +105,12 @@ paths:
       - intake
       summary: Complete an intake event into a command
       description: 'The account key in `Authorization: Bearer` proves the caller''s identity, and only
-        there: a key in the URL is not read. Only an event of that identity''s tenant is completed; one
-        of another tenant is answered as one that does not exist. The event the connector accepted becomes
-        a command: the identity component supplies who acts and the organisational path, from the link
-        of the sender''s account, and the event is marked completed. Nothing is executed; the command
-        is returned for whoever commissions a plan from it.'
+        there: a key in the URL is not read. Only an event of that identity''s tenant is completed, and
+        only by the identity its sender''s account is linked to; one of another tenant or another person
+        is answered as one that does not exist. The event the connector accepted becomes a command: the
+        identity component supplies who acts and the organisational path, from the link of the sender''s
+        account, and the event is marked completed. Nothing is executed; the command is returned for whoever
+        commissions a plan from it.'
       operationId: complete_intake_events__event_id__complete_post
       parameters:
       - name: event_id
@@ -137,7 +138,7 @@ paths:
           content:
             application/problem+json: {}
         '404':
-          description: No such intake event in your tenant.
+          description: No such intake event of yours.
           content:
             application/problem+json: {}
         '409':
@@ -2545,8 +2546,8 @@ paths:
       tags:
       - planning
       summary: What a guided answer may choose
-      description: The tenant's process versions, by name, with the level each runs at and its steps (ADR-0238
-        §2).
+      description: The tenant's process versions you may see, by name, with the level each runs at and
+        its steps (ADR-0238 §2, UC-6.4).
       operationId: templates_plans_templates_get
       parameters:
       - name: authorization
@@ -4591,6 +4592,10 @@ paths:
           content:
             application/json:
               schema: {}
+        '403':
+          description: Your roles do not hold process.approve.
+          content:
+            application/problem+json: {}
         '409':
           description: The case is no longer proposed.
           content:
@@ -4642,6 +4647,10 @@ paths:
           content:
             application/json:
               schema: {}
+        '403':
+          description: Your roles do not hold process.approve.
+          content:
+            application/problem+json: {}
         '409':
           description: The case is no longer proposed.
           content:
@@ -7770,6 +7779,14 @@ paths:
             application/json:
               schema:
                 title: Response Start Trials Post
+        '403':
+          description: Your roles do not hold process.approve.
+          content:
+            application/problem+json: {}
+        '404':
+          description: A case names a process you may not see.
+          content:
+            application/problem+json: {}
         '409':
           description: No process asks for the purpose with cases.
           content:
@@ -7845,6 +7862,10 @@ paths:
             application/json:
               schema:
                 title: Response Decline Trials Offers Decline Post
+        '403':
+          description: Your roles do not hold process.approve.
+          content:
+            application/problem+json: {}
         '404':
           description: No such offer stands now.
           content:

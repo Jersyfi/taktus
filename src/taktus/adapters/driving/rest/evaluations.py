@@ -9,8 +9,10 @@ surface (UC-4.18, ADR-0134 §9).
 - `POST /processes/{process_id}/evaluation-cases/{case_id}/reject` — it never does.
 
 Each needs an account key in `Authorization: Bearer`. A process, an evaluation or a case of
-another tenant, or one that does not exist, is answered `404` alike. Until rights per role exist
-(UC-7.3), an identity the tenant knows may confirm a case, as it may change the process.
+another tenant, of a process the reader may not see, or one that does not exist, is answered
+alike: `404`, and an empty list where a list is asked (UC-6.4). Confirming or rejecting a case
+changes what a version of the process is held to, so it needs the right registering a version
+needs, `process.approve`, asked as registration asks it (UC-7.3, ADR-0257 §2).
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from taktus.adapters.driving.rest.guards import hidden_process, not_approving, sees_process
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.process.application.service.proposals import ProposalError
@@ -66,6 +69,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if not sees_process(who, process_id):
+            return JSONResponse({"evaluations": []})
         found = await services.evaluations.of_process(who.tenant, process_id)
         return JSONResponse({"evaluations": [e.document() for e in found]})
 
@@ -82,6 +87,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
         try:
             found = await services.evaluations.get(who.tenant, process_id, evaluation_id)
         except ProposalError as error:
@@ -102,6 +109,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if not sees_process(who, process_id):
+            return JSONResponse({"cases": []})
         found = await services.evaluations.cases_of(who.tenant, process_id)
         return JSONResponse({"cases": [c.document() for c in found]})
 
@@ -113,6 +122,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         "you as its actor.",
         responses={
             200: {"description": "The case, confirmed."},
+            403: {"description": "Your roles do not hold process.approve.", **PROBLEM},
             409: {"description": "The case is no longer proposed.", **PROBLEM},
             **common,
         },
@@ -126,6 +136,10 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
+        if (refused := await not_approving(services, who)) is not None:
+            return refused
         try:
             confirmed = await services.evaluations.confirm(
                 who.tenant, process_id, case_id, who.identity, body.target
@@ -141,6 +155,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         "`evaluation.case_rejected` with you as its actor.",
         responses={
             200: {"description": "The case, rejected."},
+            403: {"description": "Your roles do not hold process.approve.", **PROBLEM},
             409: {"description": "The case is no longer proposed.", **PROBLEM},
             **common,
         },
@@ -151,6 +166,10 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (hidden := hidden_process(who, process_id)) is not None:
+            return hidden
+        if (refused := await not_approving(services, who)) is not None:
+            return refused
         try:
             rejected = await services.evaluations.reject(
                 who.tenant, process_id, case_id, who.identity
