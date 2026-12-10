@@ -4,8 +4,8 @@ title: A person sees what they may ask Taktus for
 component: command
 epic: E1
 serves: [P1, P4, P10, P14]
-state: verified
-version: 0.6.0
+state: building
+version: 1.0.0
 tests: [tests/components/reporting/test_catalogue.py::test_each_entry_carries_the_one_command_and_how_to_start_it_on_each_channel, tests/components/reporting/test_catalogue.py::test_without_a_chat_that_reads_a_start_and_without_any_process, tests/components/reporting/test_catalogue.py::test_no_entry_holds_a_queue_a_ticket_or_a_promised_time, tests/components/command/test_start_command.py::test_two_channels_issue_the_same_intent_and_context_and_differ_only_in_where, tests/adapters/rest/test_catalogue.py::test_the_catalogue_lists_what_the_reader_may_start_and_how_on_each_channel, tests/adapters/rest/test_catalogue.py::test_a_start_from_the_web_app_is_the_command_the_cli_and_an_agent_issue, tests/adapters/rest/test_catalogue.py::test_a_process_the_reader_may_not_see_is_answered_as_one_that_does_not_exist, tests/composition/test_catalogue_in_channel.py::test_the_catalogue_is_listed_with_what_to_write_and_what_a_reply_cannot_give, tests/composition/test_catalogue_in_channel.py::test_a_start_is_read_back_and_runs_only_on_yes_as_the_person_on_the_channel, tests/composition/test_catalogue_in_channel.py::test_a_start_dropped_with_no_starts_nothing, tests/composition/test_catalogue_in_channel.py::test_an_unseen_process_one_that_needs_an_input_and_an_outsider_are_refused_alike]
 adrs: {ADR-0008: e6a4e033abd4, ADR-0131: 7b1cf7e37d35, ADR-0159: 539eaa9000a6}
 supersedes: null
@@ -22,8 +22,8 @@ channel a person reaches Taktus by. It is a list and a way to start, never a tic
 
 ## 2. How it is verified
 
-- The list holds every process with an active version that the person may see (UC-6.4), and no
-  other. A process of another tenant is never in it.
+- The list holds every process with an active version that the person may see (UC-6.4) and may start
+  (UC-7.3), and no other. A process of another tenant is never in it.
 - Each entry names what the process is for, the inputs it needs, the level it runs at, the roles
   a person acts in along it, and how to start it on each channel.
 - A start from the list issues the same command as a start from the command line and from the
@@ -64,3 +64,6 @@ entry that needs an input is listed with it and started elsewhere. A process ano
 is neither listed nor started, and is answered as one that does not exist. No entry carries a
 ticket, a queue or a time. The chat answers only in the owner's conversation (ADR-0159, *Where
 this promise ends*).
+
+The sentences of sections 1 to 3 that DEC-0254 changed on 2026-12-10 are not built yet; they are
+built in the web-app rework, before `1.0.0` (DEC-0260).
