@@ -112,6 +112,11 @@ ACTS: dict[str, str] = {
         f"{ACT}: who changed and who commissioned one plan (ADR-0237), and that plan's "
         "version and the estimates of its steps"
     ),
+    "taktus.components.reporting.domain.model.channel.PendingAct": (
+        f"{ACT}: who asked one act that waits for their own confirmation (ADR-0091 §6, "
+        "ADR-0342); `attempts` counts the wrong keys entered for that one key check, which "
+        "closes it at three, and is never summed, compared or shown"
+    ),
     "taktus.components.command.domain.model.configuration.ConfigurationChange": (
         f"{ACT}: the identity one configuration change is made for (ADR-0278), and that "
         "change's place in its plan"
