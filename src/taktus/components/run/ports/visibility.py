@@ -13,6 +13,17 @@ from typing import Literal, Protocol
 from taktus.ports.persistence import Tenant
 
 
+class StarterMarks(Protocol):
+    """Marks stored runs as each their starter's alone (ADR-0339 §6). Only who reads a run
+    changes; nothing else of it is written, so a runner that holds the run meanwhile loses
+    nothing."""
+
+    async def mark(self, tenant: Tenant, process: str) -> int:
+        """Inside the caller's transaction for `tenant`: every stored run of any version of
+        `process` that is not yet its starter's alone becomes so; how many changed."""
+        ...
+
+
 class Visibilities(Protocol):
     async def of(self, tenant: Tenant, process_version: str) -> Literal["process", "starter"]:
         """Who reads the version's runs; `process` where the version is not registered, as

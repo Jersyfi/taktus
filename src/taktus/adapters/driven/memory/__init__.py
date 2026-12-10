@@ -25,6 +25,7 @@ from taktus.adapters.driven.memory.provenance_store import MemoryProvenanceStore
 from taktus.adapters.driven.memory.queue import MemoryQueue
 from taktus.adapters.driven.memory.relay import MemoryRelay
 from taktus.adapters.driven.memory.repository import MemoryRepository
+from taktus.adapters.driven.memory.starter_marks import MemoryStarterMarks
 from taktus.adapters.driven.memory.tenant_store import MemoryTenantStore
 from taktus.adapters.driven.memory.trace_store import MemoryTraceStore
 
@@ -43,6 +44,7 @@ __all__ = [
     "MemoryQueue",
     "MemoryRelay",
     "MemoryRepository",
+    "MemoryStarterMarks",
     "MemoryTenantStore",
     "MemoryTraceStore",
 ]

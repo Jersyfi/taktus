@@ -54,6 +54,7 @@ from taktus.adapters.driven.postgres import (
     PostgresQueue,
     PostgresRelay,
     PostgresRepository,
+    PostgresStarterMarks,
     PostgresTenantArchive,
     PostgresTenantStore,
     PostgresTraceStore,
@@ -242,6 +243,7 @@ from taktus.composition.levels import (
     VersionStatements,
     VersionVisibilities,
     conversation_processes,
+    hold_conversations,
 )
 from taktus.composition.live import LiveHub, LiveOptions, Records, run_listener, state_of
 from taktus.composition.logging import configure, log_effective_configuration
@@ -1846,6 +1848,14 @@ async def wire(
                         org_units=org_units,
                     ),
                 )
+            # Before this instance serves anything: every stored run of the conversation process
+            # it names is its starter's alone, whatever a migration knew (ADR-0339 §6).
+            await hold_conversations(
+                PostgresStarterMarks(persistence),
+                persistence,
+                await tenants.served(),
+                conversation_processes(settings.conversation_process),
+            )
             try:
                 yield wired
             finally:

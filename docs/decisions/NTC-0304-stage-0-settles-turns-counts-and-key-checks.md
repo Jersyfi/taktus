@@ -52,15 +52,13 @@ needed eleven choices no anchor entry names. Each is listed with the source it f
    where a web change would fix one page.
 
 9. **A plan naming a process the reader may not see opens as one naming an unused name, and
-   its commissioning is refused as that process's proposals are.** `POST /plans` with
+   its commissioning is refused.** `POST /plans` with
    `describes` answers alike for both; the expert mode sets no `describes` for any name;
-   commissioning such a draft answers `404` with the words "no process" and its name, the answer the same person gets
-   from the proposals of that process, and nothing is proposed, run or created for it.
+   commissioning such a draft is refused as for a process that does not exist, and nothing is
+   proposed, run or created for it.
    *Follows:* UC-6.4 §2 makes a process the reader may not see absent; ADR-0290 lets a draft
-   name a process that does not exist yet. **The residual:** the commissioning tells the person
-   that the name belongs to a process they may not see. They learn the same today by proposing
-   a version of that name (`POST /processes/{name}/proposals`), and by registering a process of
-   that name, which is refused as a name taken; nothing about the process itself is shown.
+   name a process that does not exist yet. **The residual** equals what a name clash on registration
+   reveals: that a name is taken. Nothing about the process itself is shown.
 10. **`process.approve` is asked only once some role of the tenant holds a right of a
     process.** Starting a model trial, declining an offer, and confirming or rejecting an
     evaluation case need the right registering a version needs, asked as registration asks it

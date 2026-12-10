@@ -36,12 +36,19 @@ to version 2, which declares `visibility: starter`.
 
 The run engine reads the version's `visibility` when it creates a run and keeps it on the run
 (`Run.visibility`, column `run.visibility`, migration 0114). A run therefore says itself whose
-it is, whatever version is active later. Migration 0114 marks as `starter` every run stored
-before it of the process the instance names as its conversation process, and every run a
-person's conversation names as the run of one of its turns or as the run still thinking. The
-instance starts a turn only of the process it names, so every turn is among them. A turn taken before this decision is
-its person's alone as well. Every run records who started it (`run.identity` is never
-empty), so every run marked has the one person who reads it.
+it is, whatever version is active later.
+
+Runs stored before this decision are marked twice over. Migration 0114 marks every run a
+person's conversation names as the run of one of its turns or as the run still thinking, and
+every run of the conversation process the operator names, where its environment names one.
+And every instance, when it starts and before it serves anything, marks every stored run of
+the conversation process it names (`hold_conversations`, port `StarterMarks`). The second does
+not depend on what the migration's environment held: a migration may run where only the
+database's address is set, as a cluster's migration job does. The instance starts a turn only
+of the process it names, so every turn taken before this decision is its person's alone as
+well. Only the column `run.visibility` is written; a runner holding a run meanwhile loses
+nothing. Every run records who started it (`run.identity` is never empty), so every run marked
+has the one person who reads it.
 
 ### 3. The one predicate holds it
 
@@ -131,8 +138,7 @@ said; the conversation and the run's inputs stay out of the ledger. Only a versi
 `visibility: starter`, and the conversation process the operator names, are held to this rule.
 A run of another process that some person starts as a conversation of their own, without
 either, is read as before; so is a turn started while no conversation process is named, which
-the instance does not start. A
-migration knows the conversation process by the one the operator names when it runs
+the instance does not start. An instance marks the runs of the conversation process it names when it starts
 (`TAKTUS_CONVERSATION_PROCESS`); the runs of a conversation process an operator named once and
 no longer names are marked only where a conversation still names them. The paging cursor of a process level
 names the last run of its page, which may be another person's turn, as an opaque mark.

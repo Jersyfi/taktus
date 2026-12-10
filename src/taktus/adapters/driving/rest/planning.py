@@ -314,7 +314,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         if described is not None and (hidden := hidden_process(who, described)):
             # A draft may name any process, as one that does not exist yet (ADR-0290): opening
             # and setting it answer alike for every name. Commissioning one that names a
-            # process the reader may not see is refused as the proposals of that process are,
+            # process the reader may not see is refused as for a process that does not exist,
             # and nothing is proposed, run or created for it (UC-6.4 §2, NTC-0304).
             return hidden
         try:

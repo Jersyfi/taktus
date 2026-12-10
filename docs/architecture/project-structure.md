@@ -473,7 +473,10 @@ role it would tie the core to a model stack and the removal test would be lost.
   composition. Every place that names a run hands the run's starter to the reporting component's
   one predicate (`RunRef.starter`); one that names runs without holding them asks the run
   component's query `starters`. `composition/escalations.py` sends such a run's escalation to
-  no role.
+  no role. The conversation process the operator names is held to it whatever its version
+  says: every composition passes it to `VersionVisibilities`, and every instance, before it
+  serves, marks its stored runs through the run component's port `StarterMarks`
+  (`adapters/driven/postgres/starter_marks.py`, `adapters/driven/memory/starter_marks.py`).
 - **The MCP surface** is the `api` role's too (`adapters/driving/rest/agent_surface.py`,
   ADR-0131), mounted at `<prefix>/mcp`. Each request is authenticated by its agent key and
   answered by a server built for that person and the rights of their roles; the MCP library is

@@ -213,8 +213,8 @@ async def test_a_plan_naming_a_hidden_process_opens_as_for_a_new_name_and_is_not
     """`describes` names the process a commissioned plan proposes a version of (ADR-0290), and
     a name nobody holds yet opens a draft for a new process. A name the reader may not see opens
     and sets the same way, so that the answer says nothing about it. Commissioning it is refused
-    as the proposals of that process are refused to the same person, and nothing is proposed or
-    run for it (UC-6.4 §2, NTC-0304)."""
+    as for a process that does not exist, and nothing is proposed or run for
+    it (UC-6.4 §2, NTC-0304)."""
     http, given, base = client
     await register(given, bundle("1"))
     seeing, blind = await two_teams(given)
@@ -251,11 +251,8 @@ async def test_a_plan_naming_a_hidden_process_opens_as_for_a_new_name_and_is_not
     commissioned = await http.post(
         f"{base}/plans/{hidden.json()['draft']['id']}/commission", json={}, headers=bearer(blind)
     )
-    proposals = await http.post(
-        f"{base}/processes/invoices/proposals", json={"bundle": bundle("2")}, headers=bearer(blind)
-    )
-    assert commissioned.status_code == proposals.status_code == 404, commissioned.text
-    assert commissioned.json()["detail"] == proposals.json()["detail"] == "no process 'invoices'"
+    assert commissioned.status_code == 404, commissioned.text
+    assert commissioned.json()["detail"] == "no process 'invoices'"
     listed = await http.get(f"{base}/processes/invoices/proposals", headers=bearer(seeing))
     assert listed.json()["proposals"] == [], "nothing was proposed for the hidden process"
 

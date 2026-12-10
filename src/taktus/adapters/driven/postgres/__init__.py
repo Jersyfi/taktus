@@ -24,6 +24,7 @@ from taktus.adapters.driven.postgres.queue import PostgresQueue
 from taktus.adapters.driven.postgres.relay import PostgresRelay
 from taktus.adapters.driven.postgres.repository import PostgresRepository
 from taktus.adapters.driven.postgres.signal import PostgresLedgerSignal
+from taktus.adapters.driven.postgres.starter_marks import PostgresStarterMarks
 from taktus.adapters.driven.postgres.tenant_store import PostgresTenantStore
 from taktus.adapters.driven.postgres.trace_store import PostgresTraceStore
 
@@ -42,6 +43,7 @@ __all__ = [
     "PostgresQueue",
     "PostgresRelay",
     "PostgresRepository",
+    "PostgresStarterMarks",
     "PostgresTenantArchive",
     "PostgresTenantStore",
     "PostgresTraceStore",

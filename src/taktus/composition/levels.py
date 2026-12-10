@@ -49,6 +49,7 @@ from taktus.components.reporting.domain.model import (
 from taktus.components.reporting.ports.levels import OPEN_RUNS, RunPage
 from taktus.components.run.application.query import starters
 from taktus.components.run.domain.model import WAITING, WORKING, Run, RunState, StepRun, StepState
+from taktus.components.run.ports import StarterMarks
 from taktus.components.value.application.query import CorrectionRates
 from taktus.ports.ledger import Ledger
 from taktus.ports.objectstore import ObjectStore
@@ -515,6 +516,25 @@ class VersionStatements:
             return exactness.statement(version.ref, version.name, version.steps, measured).render()
         except (InvalidStatement, InvalidProcess):
             return None
+
+
+async def hold_conversations(
+    marks: StarterMarks,
+    work: UnitOfWork,
+    tenants: Sequence[Tenant],
+    processes: Collection[str],
+) -> int:
+    """Mark every stored run of the conversation processes as its starter's alone, tenant by
+    tenant; how many changed. Every instance does it when it starts, before it serves, so
+    that no read depends on what the migration that added the column knew of the operator's
+    setting (ADR-0339 §6). A run marked before is left as it is: after the first start this
+    changes nothing."""
+    marked = 0
+    for tenant in tenants:
+        for process in processes:
+            async with work.transaction(tenant):
+                marked += await marks.mark(tenant, process)
+    return marked
 
 
 def conversation_processes(named: str | None) -> tuple[str, ...]:

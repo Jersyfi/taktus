@@ -14,7 +14,8 @@ it. When the migration runs, every replica of the previous release leaves readin
 until the first replica of this release is ready, the instance answers nothing: the web app,
 the HTTP surface and the chat show no answer, and no run moves. Runs keep their place and
 continue afterwards (section 4). On the upgrade test (`make verify-upgrade`, one machine, a
-small database, the images already present) this took **10.0 seconds**. It grows with the time
+small database, the images already present) this took about 10 s (10.0 s and 10.1 s on two runs
+of `make verify-upgrade`). It grows with the time
 the new image takes to start, with the size of the database the migration reads — every
 tenant's keys, sessions, conversations and runs — and on a cluster with the time the new pods
 need to be scheduled and to pull the image. Plan it as a short maintenance window: tell the
@@ -146,9 +147,10 @@ upgrade, so that version 2 is registered: propose it as a new version of
 `blueprints/self-operation/processes/S-09-conversation-turn.yaml`) and commission the proposal
 (`POST /processes/s09-conversation-turn/proposals/<proposal>/commission`). Do not `submit` it:
 that would also start a turn that belongs to no conversation. Version 2 says that each turn is
-read by the person who took it and by nobody else (ADR-0339). The instance holds every new turn
-so from its first start on this release, also before this step; the step makes the bundle say
-what the instance does.
+read by the person who took it and by nobody else (ADR-0339). The instance holds every turn so
+from its first start on this release, also before this step: before it serves, it marks every
+stored run of the conversation process it names, whatever the migration knew of that setting.
+The step makes the bundle say what the instance does.
 
 Each release carries the test of exactly this: `deploy/docker/upgrade.sh` starts the previous
 release, leaves a run finished, one waiting for a person, one in a long wait, one halted at its
