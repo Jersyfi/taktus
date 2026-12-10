@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evidenceSentence, exportFile, notConfirmable, sayBack, type ProcessingEvidence, type SubjectRequest } from './subjects';
+import { EXPORT_NOTE, evidenceSentence, exportFile, notConfirmable, sayBack, type ProcessingEvidence, type SubjectRequest } from './subjects';
 
 function request(over: Partial<SubjectRequest> = {}): SubjectRequest {
 	return {
@@ -43,6 +43,12 @@ describe('a data-protection request', () => {
 		const file = exportFile(request({ kind: 'access', export: { subject: 'cust-1' } }));
 		expect(file?.name).toBe('dsr_1-access.json');
 		expect(JSON.parse(file?.text ?? '{}')).toEqual({ subject: 'cust-1' });
+	});
+
+	it('says beside the file that it was fetched once and only the page holds it', () => {
+		expect(EXPORT_NOTE).toContain('Fetched once');
+		expect(EXPORT_NOTE).toContain('only this page holds it');
+		expect(EXPORT_NOTE).toContain('does not hand it out again');
 	});
 });
 

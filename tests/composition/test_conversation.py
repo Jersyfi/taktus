@@ -354,9 +354,9 @@ def test_no_step_of_a_turn_waits_for_the_role_its_fallback_names() -> None:
 def test_every_run_engine_is_told_the_conversation_processes() -> None:
     """ADR-0339 §6 holds in every composition that builds a run engine — the daemon, the
     command line's local wiring and a replay — not only in the daemon: each passes `alone`,
-    from the processes `conversation_processes` names, and those include the shipped S-09."""
-    assert conversation_processes(None) == ("s09-conversation-turn",)
-    assert conversation_processes("talk") == ("s09-conversation-turn", "talk")
+    from the process the operator names as the conversation."""
+    assert conversation_processes(None) == () and conversation_processes(" ") == ()
+    assert conversation_processes("talk") == ("talk",)
     sites = []
     for path in sorted((ROOT / "src" / "taktus").rglob("*.py")):
         text = path.read_text(encoding="utf-8")

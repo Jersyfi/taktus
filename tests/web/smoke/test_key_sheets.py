@@ -97,6 +97,8 @@ def test_a_data_protection_request_is_carried_out_only_with_the_right_key(
         saved = page.get_by_role("link", name="Save the export")
         saved.wait_for(timeout=SETTLE_MS)
         assert not page.locator(SHEET).count(), "the sheet closed"
+        beside = saved.locator("xpath=..").inner_text()
+        assert "Fetched once" in beside and "only this page holds it" in beside, beside
         with page.expect_download() as fetched:
             saved.click(timeout=3000)
         file = tmp_path / fetched.value.suggested_filename

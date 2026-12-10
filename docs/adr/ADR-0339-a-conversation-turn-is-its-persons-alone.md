@@ -36,9 +36,12 @@ to version 2, which declares `visibility: starter`.
 
 The run engine reads the version's `visibility` when it creates a run and keeps it on the run
 (`Run.visibility`, column `run.visibility`, migration 0114). A run therefore says itself whose
-it is, whatever version is active later. Migration 0114 marks as `starter` every run that a
-person's conversation names as the run of one of its turns or as the run still thinking. A turn
-taken before this decision is its person's alone as well.
+it is, whatever version is active later. Migration 0114 marks as `starter` every run stored
+before it of the process the instance names as its conversation process, and every run a
+person's conversation names as the run of one of its turns or as the run still thinking. The
+instance starts a turn only of the process it names, so every turn is among them. A turn taken before this decision is
+its person's alone as well. Every run records who started it (`run.identity` is never
+empty), so every run marked has the one person who reads it.
 
 ### 3. The one predicate holds it
 
@@ -54,12 +57,21 @@ A read that names runs without holding them — from the ledger, from provenance
 projection — asks the run component which of them are someone's alone, counted where the runs
 are stored (`run.application.query.starters`).
 
-### 4. No count shows them
+### 4. No count shared between readers shows them
 
-`CountedRuns`, the value a count hands to `may_count`, carries `alone`. The runs of a version
-that are each their starter's alone are counted apart, and `may_count` shows that count to
-nobody (ADR-0094). A person's own turns are not counted for them either. A count of them would
-tell every other reader what `may_see` withholds.
+Two kinds of count are told apart.
+
+- **A count gathered per process version** (ADR-0094), and every figure summed from the runs of
+  a process — the overview's counts, a value stream's figures, the variants of a process — is
+  shown alike to everyone who may see the process. `CountedRuns`, the value such a count hands
+  to `may_count`, carries `alone`. The runs that are each their starter's alone are counted
+  apart, and `may_count` shows that count to nobody, the starter neither. Counted for the
+  starter alone, it would make the same figure differ between readers by exactly the runs
+  `may_see` withholds.
+- **A count that is the length of a list a person reads** — Today's "waiting for you" and its
+  failures of the last day — counts what that list shows that reader (UC-13.7 §2). The starter
+  sees their own failed turn in it, so their count includes it. Nobody else's list shows it, so
+  nobody else's count does.
 
 ### 5. A failed turn waits for its person only
 
@@ -120,6 +132,7 @@ said; the conversation and the run's inputs stay out of the ledger. Only a versi
 A run of another process that some person starts as a conversation of their own, without
 either, is read as before; so is a turn started while no conversation process is named, which
 the instance does not start. A
-migration marks only the runs a conversation names; a run of a turn that its conversation no
-longer names, beyond its last 200 turns, is read as before. The paging cursor of a process level
+migration knows the conversation process by the one the operator names when it runs
+(`TAKTUS_CONVERSATION_PROCESS`); the runs of a conversation process an operator named once and
+no longer names are marked only where a conversation still names them. The paging cursor of a process level
 names the last run of its page, which may be another person's turn, as an opaque mark.

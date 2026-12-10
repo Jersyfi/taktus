@@ -22,9 +22,12 @@ What this adds:
 
 What it fills in, tenant by tenant, as the application role inside the tenant's own setting:
 the index from `identity.key_digest`, `identity.agent_key_digest` and every browser session
-that has not ended or expired; and `run.visibility` as `starter` for every run a person's
-conversation names as the run of one of its turns (migration 0113), so that a turn taken
-before this release is its person's alone too.
+that has not ended or expired; and `run.visibility` as `starter` for every run of the
+conversation process the instance names in `TAKTUS_CONVERSATION_PROCESS` when the migration
+runs, and for every run a person's conversation names as the run of one of its turns
+(migration 0113). The instance starts a turn only of the process it names, so every turn taken
+before this release is its person's alone too, also one its conversation no longer lists.
+Every run records who started it, so each has its person.
 
 **It contracts.** The rows are added, nothing is dropped, but the previous release neither
 writes the index nor reads `visibility`. Beside this schema it would issue keys and sessions
@@ -38,6 +41,8 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
+
+from taktus.adapters.driven.configuration import EnvironmentConfiguration
 
 revision = "0114"
 down_revision = "0113"
@@ -53,6 +58,12 @@ OLDEST_CODE = "0114"
 """The head revision of the oldest build this schema serves: this one (ADR-0093 §1)."""
 PREVIOUS_OLDEST_CODE = "0091"
 """What migration 0091 named, and what a downgrade names again."""
+
+
+def conversation_processes() -> list[str]:
+    """The process the instance names as its conversation process, where it names one."""
+    named = (EnvironmentConfiguration().get("conversation.process") or "").strip()
+    return [named] if named else []
 
 
 def upgrade() -> None:
@@ -93,6 +104,7 @@ def _fill() -> None:
     the tenant's setting: row-level security is forced on every table, also for the user
     running this migration."""
     bind = op.get_bind()
+    processes = conversation_processes()
     bind.exec_driver_sql(f"SET ROLE {ROLE}")
     try:
         bind.exec_driver_sql("SELECT set_config('taktus.registry', 'on', false)")
@@ -118,14 +130,15 @@ def _fill() -> None:
             bind.execute(
                 sa.text(
                     "UPDATE run SET visibility = 'starter' "
-                    "WHERE tenant = :t AND id IN ("
+                    "WHERE tenant = :t AND (split_part(process_version, '@', 1) = ANY(:processes) "
+                    " OR id IN ("
                     " SELECT turn ->> 'run' FROM conversation, "
                     " jsonb_array_elements(COALESCE(document -> 'turns', '[]'::jsonb)) AS turn "
                     " WHERE conversation.tenant = :t AND turn ->> 'run' IS NOT NULL "
                     " UNION SELECT document ->> 'thinking' FROM conversation "
-                    " WHERE conversation.tenant = :t AND document ->> 'thinking' IS NOT NULL)"
+                    " WHERE conversation.tenant = :t AND document ->> 'thinking' IS NOT NULL))"
                 ),
-                {"t": tenant},
+                {"t": tenant, "processes": processes},
             )
         bind.exec_driver_sql(f"SELECT set_config('{SETTING}', '', false)")
     finally:

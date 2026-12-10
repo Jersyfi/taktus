@@ -8,6 +8,19 @@ tested for exactly that, from the release before it (section 4).
 **Upgrade one release at a time.** The promise covers one step: the previous release to the
 next. An upgrade that skips a release may need the instance to stop for longer.
 
+**This release interrupts the instance for a short while.** Its migration `0114` changes how
+keys, sessions and conversation turns are found, and the previous release cannot serve beside
+it. When the migration runs, every replica of the previous release leaves readiness. From then
+until the first replica of this release is ready, the instance answers nothing: the web app,
+the HTTP surface and the chat show no answer, and no run moves. Runs keep their place and
+continue afterwards (section 4). On the upgrade test (`make verify-upgrade`, one machine, a
+small database, the images already present) this took **10.0 seconds**. It grows with the time
+the new image takes to start, with the size of the database the migration reads — every
+tenant's keys, sessions, conversations and runs — and on a cluster with the time the new pods
+need to be scheduled and to pull the image. Plan it as a short maintenance window: tell the
+people who use the instance, pull or build the new image before you start, and take the backup
+of section 1 first. Nothing has to be done by hand when the window ends.
+
 ## 1. Before every upgrade: a backup
 
 A **backup** is a copy of the instance's data from which it can be brought back. Take one

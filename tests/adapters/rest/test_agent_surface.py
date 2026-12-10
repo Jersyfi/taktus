@@ -537,6 +537,32 @@ async def test_a_chat_never_commissions_a_plan_that_carries_an_administrative_ac
     assert await entries(given, "plan.commissioned") == []
 
 
+async def test_a_chat_never_reads_back_a_plan_that_carries_an_administrative_act(
+    client: Client_,
+) -> None:
+    """ADR-0342 §1: the conversation refuses already to read back the commissioning of such a
+    plan, so no act waits for a yes in a thread; it says the plan is commissioned in the web app
+    with the account key. A plan that carries none is read back as before."""
+    http, given, base = client
+    _, draft = await role_change_drafted(http, base, given)
+    boss = await given.identities.identity(TENANT, "idn_boss")
+    assert boss is not None
+    for asked in (
+        lambda: given.building.read_back(boss, "commission_plan", {"draft": draft}),
+        lambda: given.building.propose(
+            boss, "commission_plan", {"draft": draft}, channel="channel.chat"
+        ),
+    ):
+        try:
+            await asked()
+        except BuildRefused as refused:
+            assert "web app" in str(refused) and "account key" in str(refused)
+            assert "identity.roles" in str(refused)
+        else:
+            raise AssertionError("a chat read back a plan that carries an administrative act")
+    assert await entries(given, "plan.commissioned") == []
+
+
 async def test_an_agent_asks_rehearses_commissions_discards_and_rolls_back_as_the_person(
     client: Client_,
 ) -> None:

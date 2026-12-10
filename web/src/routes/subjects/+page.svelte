@@ -2,7 +2,8 @@
 	Data-protection requests (ADR-0176, UC-11.2): `GET` and `POST /subjects/requests`, one request
 	with `GET /subjects/requests/{id}`, and its confirmation and withdrawal. Carrying a request out
 	asks for the account key again in a sheet (ADR-0342 §2); an export is fetched once with
-	`POST /subjects/requests/{id}/export` and offered as a file. The page reads the list again
+	`POST /subjects/requests/{id}/export` right after the request was carried out, and offered as
+	a file to save while the page is open (`EXPORT_NOTE`). The page reads the list again
 	after every act.
 -->
 <script lang="ts">

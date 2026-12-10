@@ -238,12 +238,14 @@ async def test_migrating_on_start_leaves_a_newer_schema_as_it_is(
 
 
 def test_0114_indexes_every_key_and_live_session_and_makes_every_turn_its_persons(
-    blank: str,
+    blank: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Migration 0114 fills the credential index from the keys and the sessions every tenant
     holds, and marks each run a conversation names as its person's alone (ADR-0340, ADR-0339).
     It reads each tenant as the application role in that tenant's own setting, so a migrating
-    user that is no superuser fills it too."""
+    user that is no superuser fills it too. Every run of the conversation process the instance
+    names is marked, also one no conversation lists any more."""
+    monkeypatch.setenv("TAKTUS_CONVERSATION_PROCESS", "talk")
     command.upgrade(configuration(blank), "0113")
     conversation = json.dumps(
         {
@@ -289,13 +291,20 @@ def test_0114_indexes_every_key_and_live_session_and_makes_every_turn_its_person
                         "ended": ended,
                     },
                 )
-            for run_id in ("run_turn", "run_thinking", "run_other"):
+            for run_id, version in (
+                ("run_turn", "p@1"),
+                ("run_thinking", "p@1"),
+                ("run_other", "p@1"),
+                ("run_old_turn", "talk@1"),
+                ("run_named", "talk@3"),
+                ("run_lookalike", "talker@1"),
+            ):
                 connection.execute(
                     "INSERT INTO run (tenant, id, plan_id, process_version, identity, "
                     "autonomy_level, budget, steps, work, inputs, rehearsal, state, created_at, "
-                    "updated_at) VALUES (%(t)s, %(id)s, 'pln', 'p@1', 'idn_ada', 2, '{}', '[]', "
+                    "updated_at) VALUES (%(t)s, %(id)s, 'pln', %(v)s, 'idn_ada', 2, '{}', '[]', "
                     "'{}', '{}', false, 'finished', now(), now())",
-                    {"t": tenant, "id": run_id},
+                    {"t": tenant, "id": run_id, "v": version},
                 )
             connection.execute(
                 "INSERT INTO conversation (tenant, id, at, document) "
@@ -322,6 +331,9 @@ def test_0114_indexes_every_key_and_live_session_and_makes_every_turn_its_person
         (tenant, run_id, visibility)
         for tenant in ("acme", "beta")
         for run_id, visibility in (
+            ("run_lookalike", None),
+            ("run_named", "starter"),
+            ("run_old_turn", "starter"),
             ("run_other", None),
             ("run_thinking", "starter"),
             ("run_turn", "starter"),

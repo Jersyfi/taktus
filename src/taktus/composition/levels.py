@@ -517,15 +517,13 @@ class VersionStatements:
             return None
 
 
-SHIPPED_CONVERSATION = "s09-conversation-turn"
-"""The identifier of the conversation process the repository ships (S-09)."""
-
-
 def conversation_processes(named: str | None) -> tuple[str, ...]:
-    """The processes every run of which is a turn of one person's conversation: the shipped
-    S-09 and the one the operator names (`TAKTUS_CONVERSATION_PROCESS`), whatever their
-    versions declare (ADR-0339 §6). Every composition that builds a run engine asks this."""
-    return tuple(sorted({SHIPPED_CONVERSATION, *((named,) if named else ())}))
+    """The processes every run of which is a turn of one person's conversation, whatever their
+    versions declare (ADR-0339 §6): the one the operator names (`TAKTUS_CONVERSATION_PROCESS`).
+    The instance starts a turn only of that process, so every turn is a run of it. Every
+    composition that builds a run engine asks this. The product names no process of its own
+    here: which bundle is the conversation is the operator's configuration (ADR-0092)."""
+    return (named.strip(),) if named and named.strip() else ()
 
 
 class VersionVisibilities:

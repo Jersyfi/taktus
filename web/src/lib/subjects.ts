@@ -65,6 +65,14 @@ export function notConfirmable(request: SubjectRequest): string | null {
 }
 
 /** An export as a file the person saves; Taktus keeps no copy. */
+/**
+ * What the page says beside the export's file: it was fetched once, right after the request was
+ * carried out, and only this page holds it. Leaving the page without saving it loses it; Taktus
+ * keeps no copy and hands it out no second time (ADR-0342 §3).
+ */
+export const EXPORT_NOTE =
+	'Fetched once, now: only this page holds it until you leave. Taktus keeps no copy and does not hand it out again.';
+
 export function exportFile(request: SubjectRequest): { name: string; text: string } | null {
 	if (request.export === undefined) return null;
 	return { name: `${request.id}-${request.kind}.json`, text: JSON.stringify(request.export, null, 2) };

@@ -9,13 +9,19 @@
 ## 1. What was decided
 
 Stage 0 restores what UC-1.14, UC-6.4, UC-6.10, UC-7.4 and UC-11.2 already require. Building it
-needed eight choices no anchor entry names. Each is listed with the source it follows.
+needed eleven choices no anchor entry names. Each is listed with the source it follows.
 
-1. **A person's own turns are counted for nobody, the person neither.** The start page and the
-   overview show no count of conversation turns (ADR-0339 §4). *Follows:* a count shown to the
-   person and hidden from the others would differ between readers by exactly the turns
-   `may_see` withholds; a reader comparing would learn what UC-1.14 §2 keeps. Counting for
-   nobody is the stricter of the two consistent options.
+1. **A count shared between readers counts no turn; a count of the reader's own list counts
+   what that list shows them** (ADR-0339 §4). A count gathered per process version, and every
+   figure summed from a process's runs — the overview's counts, a value stream's figures, the
+   variants — is shown alike to everyone who sees the process, and counts no run that is
+   someone's alone, the starter's own neither. A count that is the length of a list a person
+   reads — Today's "waiting for you" and its failures of the last day — counts what that list
+   shows them, their own failed turn among it, and no other reader's count includes it.
+   *Follows:* UC-13.7 §2 (row 0.7 of the build plan) makes a count the length of the list it
+   heads; UC-6.10 and ADR-0094 make a run a reader may not see absent and not counted. Counting
+   a turn in a shared figure for its starter alone would make one figure differ between readers
+   by exactly what `may_see` withholds.
 2. **The visibility columns went into migration 0114**, beside the credential index, and not
    into a migration of their own. *Follows:* 0114 already moves the oldest build to itself
    (ADR-0093 §1); a second migration would narrow nothing more and add a step to the upgrade.
@@ -45,6 +51,28 @@ needed eight choices no anchor entry names. Each is listed with the source it fo
    (ADR-0008). One state for one situation keeps every list and count that reads `open` right,
    where a web change would fix one page.
 
+9. **A plan naming a process the reader may not see opens as one naming an unused name, and
+   its commissioning is refused as that process's proposals are.** `POST /plans` with
+   `describes` answers alike for both; the expert mode sets no `describes` for any name;
+   commissioning such a draft answers `404` with the words "no process" and its name, the answer the same person gets
+   from the proposals of that process, and nothing is proposed, run or created for it.
+   *Follows:* UC-6.4 §2 makes a process the reader may not see absent; ADR-0290 lets a draft
+   name a process that does not exist yet. **The residual:** the commissioning tells the person
+   that the name belongs to a process they may not see. They learn the same today by proposing
+   a version of that name (`POST /processes/{name}/proposals`), and by registering a process of
+   that name, which is refused as a name taken; nothing about the process itself is shown.
+10. **`process.approve` is asked only once some role of the tenant holds a right of a
+    process.** Starting a model trial, declining an offer, and confirming or rejecting an
+    evaluation case need the right registering a version needs, asked as registration asks it
+    (ADR-0257 §2). On a tenant whose roles hold no right of a process, these acts stay open to
+    every person, as registering does, until the registry of rights of the next stage.
+    *Follows:* UC-7.3 §2 asks no act to need a wider right than the act it prepares; ADR-0257 §2
+    is how registration asks it today.
+11. **An intake event whose sender cannot be placed is answered `404`, no longer `422`.** It is
+    completed only by its sender; an event that is not the caller's, or whose sender no identity
+    answers to, is absent to the caller. *Follows:* UC-6.4 §2: what a reader may not see is
+    answered as what does not exist, and a different status would say that it exists.
+
 ## 2. The evidence
 
 - UC-1.14 §2; ADR-0339 §3, §4 and §6; `reporting/domain/service/visibility.py`, `may_see` and
@@ -68,10 +96,12 @@ needed eight choices no anchor entry names. Each is listed with the source it fo
   later version is offered, never applied (ADR-0263); the rule needs no change of a tenant's
   processes.
 - **Showing the part of a trial the reader may see** (7). Rejected above: its figures are sums.
-- **Showing the answer control for `answered` in the web app** (8). Rejected above. A plan whose
-  `describes` names a process the reader may not see is answered `404`, as on every route; a
-  name nobody holds yet still opens a draft for a new process (ADR-0290), so the answer tells a
-  reader that a name is taken by a process they may not see, and nothing about it.
+- **Showing the answer control for `answered` in the web app** (8). Rejected above.
+- **Refusing a plan naming a hidden process when it is opened** (9). Rejected: an unused name
+  opens a draft, so the refusal would tell the reader at once that the name is taken.
+- **Asking `process.approve` on every tenant** (10). Rejected: on a tenant whose roles hold no
+  right of a process, nobody holds it, and every person would lose acts registration leaves
+  open to them.
 
 ## 4. Which entry permits it
 
