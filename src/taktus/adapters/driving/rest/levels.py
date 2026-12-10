@@ -323,7 +323,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, "an account key is needed: Authorization: Bearer <key>")
-        reader = Reader(tenant=who.tenant, identity=who.identity, roles=who.roles)
+        reader = Reader(
+            tenant=who.tenant, identity=who.identity, roles=who.roles, unseen=who.unseen
+        )
         view = await services.queries.read(reader, run_id, step_id)
         if view is None:
             return problem(404, f"no step {run_id}/{step_id} you may see")

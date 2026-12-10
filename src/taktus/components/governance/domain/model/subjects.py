@@ -13,6 +13,7 @@ move again.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -146,6 +147,7 @@ class SubjectRequest(Value):
     tenant: str = Field(min_length=1)
     kind: RequestKind
     subject: str = Field(min_length=1)
+    """The subject's identifier; once an erasure was carried out, only its digest."""
     state: RequestState = RequestState.PREPARED
     holdings: tuple[Holding, ...] = ()
     created_at: datetime
@@ -171,6 +173,13 @@ class SubjectRequest(Value):
 
 class RequestRefused(ValueError):
     """A request that cannot be prepared, confirmed or withdrawn as asked; nothing changed."""
+
+
+def subject_digest(subject: str) -> str:
+    """What an erasure carried out keeps of its subject: the digest of the identifier, so that
+    nobody reads afterwards who asked to be erased (ADR-0342 §3). Migration 0115 writes the same
+    digest for every erasure carried out before."""
+    return "sha256:" + hashlib.sha256(subject.encode("utf-8")).hexdigest()
 
 
 def signature(holdings: tuple[Holding, ...]) -> tuple[Any, ...]:

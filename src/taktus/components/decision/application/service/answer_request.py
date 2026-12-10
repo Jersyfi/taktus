@@ -4,8 +4,9 @@ Only an identity holding the role the request names may answer. The answer is ei
 identifier of one option or free text. **Neither is acted on.** It is read
 (`domain.service.interpretation`), its reading is sent back in one message, and the request
 waits in `interpreted` until the same person confirms the reading (`confirm_request.py`). Free
-text from which no single option can be read leaves the request `answered`, and the message asks
-for one option. A new answer replaces the one before, as long as nothing was confirmed.
+text from which no single option can be read takes no effect: the request stays `open` and
+answerable, its words are kept with it as `last_answer`, and the message asks for one option
+(UC-7.4). A new answer replaces the one before, as long as nothing was confirmed.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from taktus.components.decision.ports import Deciders
 from taktus.ports.clock import Clock
 from taktus.ports.ledger import Ledger
 from taktus.ports.persistence import Repository, Tenant, UnitOfWork
-from taktus.shared.v1 import AnswerInterpreted, DecisionStatus
+from taktus.shared.v1 import AnswerInterpreted, DecisionStatus, LastAnswer
 
 ANSWERABLE = frozenset({DecisionStatus.OPEN, DecisionStatus.ANSWERED, DecisionStatus.INTERPRETED})
 
@@ -89,22 +90,41 @@ class AnswerRequestHandler:
             reading = chosen(command.option)
         else:
             reading = interpret(raw, shaped.options)
-        status = DecisionStatus.ANSWERED if reading is None else DecisionStatus.INTERPRETED
         message = reflect(shaped, reading)
-        answered = request.model_copy(
-            update={
-                "request": shaped.model_copy(
-                    update={
-                        "status": status,
-                        "answer_raw": raw.strip(),
-                        "answer_interpreted": reading,
-                    }
-                ),
-                "answered_by": command.identity,
-                "answered_at": self._clock.now(),
-                "reflection": message,
-            }
-        )
+        if reading is None:
+            # Words no option can be read from take no effect: the request stays open and
+            # answerable, and the words stay with it as a note (UC-7.4).
+            answered = request.model_copy(
+                update={
+                    "request": shaped.model_copy(
+                        update={
+                            "status": DecisionStatus.OPEN,
+                            "answer_raw": None,
+                            "answer_interpreted": None,
+                            "last_answer": LastAnswer(text=raw.strip(), read="unread"),
+                        }
+                    ),
+                    "answered_by": None,
+                    "answered_at": None,
+                    "reflection": message,
+                }
+            )
+        else:
+            answered = request.model_copy(
+                update={
+                    "request": shaped.model_copy(
+                        update={
+                            "status": DecisionStatus.INTERPRETED,
+                            "answer_raw": raw.strip(),
+                            "answer_interpreted": reading,
+                            "last_answer": None,
+                        }
+                    ),
+                    "answered_by": command.identity,
+                    "answered_at": self._clock.now(),
+                    "reflection": message,
+                }
+            )
         async with self._work.transaction(command.tenant):
             await self._requests.put(command.tenant, answered)
             await record(

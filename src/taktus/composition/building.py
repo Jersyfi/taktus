@@ -128,6 +128,14 @@ class BuildActs:
             return f"Set {', '.join(sorted(given['fields']))} of plan draft {given['draft']}."
         if act == "commission_plan":
             view = await self.plan(who, given["draft"], Mode.EXPERT)
+            carried = view["draft"].get("administration")
+            if carried is not None:
+                # A plan is the acts it carries: never prepared here (ADR-0342).
+                raise BuildRefused(
+                    f"a plan that carries {carried.get('act')} is commissioned in the web app, "
+                    "with your account key entered again; never by an assistant or in a chat "
+                    "(ADR-0342)"
+                )
             goal = view["draft"].get("goal") or "no goal yet"
             return (
                 f"Commission plan draft {given['draft']} (“{_quote(goal)}”): what it plans starts."

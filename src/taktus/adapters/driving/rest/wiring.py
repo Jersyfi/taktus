@@ -7,8 +7,10 @@ project-structure.md §3). The composition root implements this and hands it to 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from datetime import datetime
 from typing import Any, Protocol
 
+from taktus.adapters.driving.rest.checks import KeyChecks
 from taktus.components.accounting.application.service import (
     NamedCase,
     Offer,
@@ -22,7 +24,7 @@ from taktus.components.command.application.service import (
 )
 from taktus.components.command.application.service.coach import Coach
 from taktus.components.command.application.service.sessions import Sessions
-from taktus.components.command.domain.model import PlanDraft
+from taktus.components.command.domain.model import AdministrationPart, PlanDraft
 from taktus.components.command.domain.model.conversation import ProposedAct
 from taktus.components.command.domain.service.guided import Mode
 from taktus.components.decision.application.query import DecisionQueries
@@ -212,10 +214,25 @@ class PlanActs(Protocol):
         self, tenant: Tenant, identity: str, draft_id: str, fields: Mapping[str, Any]
     ) -> PlanDraft: ...
 
-    async def commission(self, tenant: Tenant, identity: str, draft_id: str) -> Plan: ...
+    async def commission(
+        self, tenant: Tenant, identity: str, draft_id: str, *, rechecked: bool = False
+    ) -> Plan: ...
+
+    async def carried_act(
+        self, tenant: Tenant, identity: str, draft_id: str
+    ) -> AdministrationPart | None:
+        """The administrative act the draft carries, checked as commissioning checks it before
+        writing; None for a draft that carries none (ADR-0342)."""
+        ...
 
     async def commission_and_start(
-        self, tenant: Tenant, identity: str, draft_id: str, *, accept_demand: bool = False
+        self,
+        tenant: Tenant,
+        identity: str,
+        draft_id: str,
+        *,
+        accept_demand: bool = False,
+        rechecked: bool = False,
     ) -> tuple[Plan, Run | None]: ...
 
     async def templates(self, tenant: Tenant) -> list[dict[str, Any]]: ...
@@ -613,6 +630,10 @@ class SubjectActs(Protocol):
 
     async def withdraw(self, tenant: Tenant, request_id: str, *, by: str) -> SubjectRequest: ...
 
+    async def export_again(
+        self, tenant: Tenant, request_id: str, generated_at: datetime
+    ) -> bytes: ...
+
 
 class EvidenceReads(Protocol):
     """The processing evidence, generated from configuration and the ledger (ADR-0176 §8)."""
@@ -914,6 +935,12 @@ class RestServices(Protocol):
     @property
     def subject_requests(self) -> SubjectActs:
         """Data-protection requests, prepared and carried out by a person (ADR-0176)."""
+        ...
+
+    @property
+    def key_checks(self) -> KeyChecks:
+        """The account key asked for again before one act, and a document fetched once
+        (ADR-0342 §2)."""
         ...
 
     @property

@@ -545,19 +545,46 @@ async def test_an_answer_no_option_can_be_read_from_changes_nothing() -> None:
     for unread in ("sounds good to me", "either A or B"):
         message = await w.answer(request_id, text=unread)
         assert "could not read one option" in message
-        assert (await w.request(request_id)).status is DecisionStatus.ANSWERED
+        kept = await w.request(request_id)
+        # The request stays open and answerable, the words kept as a note (UC-7.4, 09c D1).
+        assert kept.status is DecisionStatus.OPEN
+        assert kept.request.last_answer is not None
+        assert (kept.request.last_answer.text, kept.request.last_answer.read) == (unread, "unread")
+        assert kept.request.answer_raw is None and kept.answered_by is None
     with pytest.raises(NotAnswerable):
         await w.confirm(request_id)
+    assert w.connector.calls == []
+
+
+async def test_an_unread_answer_leaves_the_request_answerable_with_an_option() -> None:
+    w = await World(call("write", WRITE), rule("after", after=("write",))).setup()
+    run = await w.start()
+    (request_id,) = requests_of(run, "write")
+    await w.answer(request_id, text="release half of it now")
+    run = await w.engine.decide(DecideSteps(run_id=run.id, actor=DECIDER, tenant=TENANT))
+    assert run.state is RunState.WAITING_HUMAN and w.connector.calls == []
+
+    message = await w.answer(request_id, option="A")
+    assert "option A" in message
+    read = await w.request(request_id)
+    assert read.status is DecisionStatus.INTERPRETED and read.request.last_answer is None
+    run = await w.confirm(request_id)
+    assert run.state is RunState.FINISHED
+    assert [c[0] for c in w.connector.calls] == [WRITE]
 
 
 async def test_a_reading_rejected_takes_nothing_into_effect() -> None:
     w = await World(call("write", WRITE)).setup()
     run = await w.start()
     (request_id,) = requests_of(run, "write")
-    await w.answer(request_id, option="A")
+    await w.answer(request_id, text="A, but only after the audit")
     run = await w.confirm(request_id, yes=False)
     assert run.state is RunState.WAITING_HUMAN
-    assert (await w.request(request_id)).status is DecisionStatus.OPEN
+    reopened = await w.request(request_id)
+    assert reopened.status is DecisionStatus.OPEN
+    assert reopened.request.last_answer is not None
+    assert reopened.request.last_answer.text == "A, but only after the audit"
+    assert reopened.request.last_answer.read == "rejected"
     assert w.connector.calls == []
 
 

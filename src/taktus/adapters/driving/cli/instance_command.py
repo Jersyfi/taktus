@@ -198,7 +198,9 @@ def commission(
     async def act(services: Services) -> str:
         if services.planning is None:
             raise NotOperable("the plan dialogue is not wired here")
-        plan = await services.planning.commission(tenant, by, draft)
+        # The command line acts by holding the instance's state, the strongest proof there is
+        # here; it is the operator's, and passes the recheck a session must make (ADR-0342).
+        plan = await services.planning.commission(tenant, by, draft, rechecked=True)
         return (
             f"plan {plan.id} commissioned by {by}; nothing was applied. Carry out its steps by "
             "the guide Upgrading: a backup, the upgrade, the check."

@@ -73,7 +73,7 @@ from taktus.components.reporting.application.service import (
     StepQueries,
     StepTraces,
 )
-from taktus.components.reporting.domain.model import BackupState, Corridor, Judged
+from taktus.components.reporting.domain.model import BackupState, Corridor, Judged, PendingAct
 from taktus.components.run.application.query.blocked_time import BlockedTime
 from taktus.components.run.application.service import HandBack, RunEngine, SteerStep, TakeOver
 from taktus.components.run.domain.model import Run, RunError, UnknownTakeover
@@ -82,6 +82,7 @@ from taktus.composition.building import BuildActs
 from taktus.composition.chains import ChainRuns
 from taktus.composition.conversation import ConversationActs
 from taktus.composition.decisions import DecisionWiring, decision_wiring
+from taktus.composition.key_checks import PendingKeyChecks
 from taktus.composition.levels import RepositoryLevelRecords
 from taktus.composition.live import LiveHub, LiveOptions, Records, state_of
 from taktus.composition.owner_channel import KnownSecrets, OwnerChannelWiring, owner_channel_wiring
@@ -616,6 +617,19 @@ class Services:
     def trials(self) -> Any:
         assert self.tried is not None, "this test sets the trials it reaches"
         return self.tried
+
+    @property
+    def key_checks(self) -> PendingKeyChecks:
+        """The account key asked for again before one act, over this world's stores
+        (ADR-0342 §2)."""
+        return PendingKeyChecks(
+            MemoryRepository(self.persistence, PendingAct),
+            self.identities,
+            self.ledger,
+            self.persistence,
+            self.clock,
+            self.ids,
+        )
 
     @property
     def subject_requests(self) -> Any:

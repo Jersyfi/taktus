@@ -9,7 +9,8 @@ a plan from it; nothing is executed here.
 A sender the resolver cannot place is `UnknownSender`: the event stays as it is. An event that
 was completed before is `AlreadyCompleted`, and the command it produced is named, so that a
 redelivery completes nothing twice. An event kept for an assistant in a rollout channel is
-`NotACommand` (ADR-0261).
+`NotACommand` (ADR-0261). A person completes only an event whose sender is linked to them; any
+other event is `UnknownIntakeEvent` to them, as one that does not exist.
 """
 
 from __future__ import annotations
@@ -58,6 +59,10 @@ class AlreadyCompleted(Exception):
 class CompleteIntake:
     tenant: Tenant
     event_id: str
+    by: str | None = None
+    """The identity that asks, where a person asks: only the identity the event's sender is
+    linked to completes it, and to anyone else it is answered as one that does not exist
+    (UC-1.14 §2, UC-6.4). None where the automation role completes it (ADR-0048 §4)."""
 
 
 class CompleteIntakeHandler:
@@ -104,6 +109,13 @@ class CompleteIntakeHandler:
             event = await self._events.get(command.tenant, command.event_id)
         if event is None:
             raise UnknownIntakeEvent(command.tenant, command.event_id)
+        if command.by is not None:
+            sender = await self._identities.resolve(
+                event.channel, event.sender_account, tenant=event.tenant
+            )
+            if sender is None or sender.identity != command.by:
+                # Another person's event, absent and not theirs answered alike.
+                raise UnknownIntakeEvent(command.tenant, command.event_id)
         if event.status is IntakeStatus.COMPLETED:
             raise AlreadyCompleted(event)
         if event.status is IntakeStatus.ASSISTANT:

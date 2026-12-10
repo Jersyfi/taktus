@@ -390,7 +390,8 @@ def _intake(services: RestServices) -> APIRouter:
         summary="Complete an intake event into a command",
         description="The account key in `Authorization: Bearer` proves the caller's identity, "
         "and only there: a key in the URL is not read. Only an event of that identity's tenant "
-        "is completed; one of another tenant is answered as one that does not exist. The event "
+        "is completed, and only by the identity its sender's account is linked to; one of "
+        "another tenant or another person is answered as one that does not exist. The event "
         "the connector accepted becomes a command: the identity component supplies who acts and "
         "the organisational path, from the link of the sender's account, and the event is "
         "marked completed. Nothing is executed; the command is returned for whoever "
@@ -399,7 +400,7 @@ def _intake(services: RestServices) -> APIRouter:
         responses={
             200: {"description": "The command the event became."},
             401: {"description": "No account key, or one that proves no identity.", **PROBLEM},
-            404: {"description": "No such intake event in your tenant.", **PROBLEM},
+            404: {"description": "No such intake event of yours.", **PROBLEM},
             409: {"description": "The event was completed before.", **PROBLEM},
             422: {
                 "description": "The sender cannot be placed, or the event was written in a "
@@ -416,7 +417,9 @@ def _intake(services: RestServices) -> APIRouter:
             return problem(401, "an account key is needed: Authorization: Bearer <key>")
         handler = services.complete_intake
         try:
-            command = await handler.execute(CompleteIntake(tenant=who.tenant, event_id=event_id))
+            command = await handler.execute(
+                CompleteIntake(tenant=who.tenant, event_id=event_id, by=who.identity)
+            )
         except UnknownIntakeEvent as error:
             return problem(404, str(error))
         except AlreadyCompleted as error:

@@ -16,6 +16,14 @@ and why. Commissioning it is three things in order:
    actor, after `administration.carried_out` names the plan, the identity and the act with its
    target. The use case records its own entry, as it does by hand.
 
+**A plan is the acts it carries (ADR-0342).** Commissioning such a plan needs what the act
+needs by hand, and more is never asked of a plan than of the act; nor less. Because the act
+changes who may do what at once and cannot be called back, commissioning it also needs the
+person's account key entered again for that one commissioning (`rechecked`), which only the web
+app's surface asks and proves. An assistant on the MCP surface and a chat never commission it:
+both reach `commission` without a recheck and are refused before anything is written. The
+command line, which acts by holding the instance's state, is the operator's and passes it.
+
 An update of Taktus (`instance.update`) is prepared the same way, and commissioning it applies
 nothing: no instance administers the platform it runs on (ADR-0025), and a version Taktus built
 is put into production by a person or another instance (ADR-0013 D). Its steps are a person's —
@@ -256,9 +264,10 @@ class AdministrationPlans:
         self._ledger = ledger
         self._work = work
 
-    async def commission(self, tenant: Tenant, identity: str, draft: PlanDraft) -> Plan:
-        """The draft's plan commissioned by `identity`, and its act carried out; refused,
-        writing nothing, where either would be."""
+    async def checked(self, tenant: Tenant, identity: str, draft: PlanDraft) -> AdministrationPart:
+        """The act the draft carries, once everything commissioning asks before it writes holds:
+        no part missing, every step estimable, the act's own right held by `identity`, its
+        target there. Refused, naming what it found, otherwise."""
         part = draft.administration
         if part is None:
             raise PlanningError("this draft carries no administrative act")
@@ -277,6 +286,21 @@ class AdministrationPlans:
                 f"{part.act} needs a role holding {chosen.right.value}, as it does by hand",
             )
         await self._checked(tenant, part)
+        return part
+
+    async def commission(
+        self, tenant: Tenant, identity: str, draft: PlanDraft, *, rechecked: bool = False
+    ) -> Plan:
+        """The draft's plan commissioned by `identity`, and its act carried out; refused,
+        writing nothing, where either would be, and where the person's account key was not
+        entered again for this commissioning (ADR-0342)."""
+        part = await self.checked(tenant, identity, draft)
+        if not rechecked:
+            raise AdministrationRefused(
+                "recheck",
+                f"a plan that carries {part.act} is commissioned in the web app, with your "
+                "account key entered again; never by an assistant or in a chat (ADR-0342)",
+            )
         plan = await self._dialogue.commission(
             CommissionDraft(draft_id=draft.id, tenant=tenant, by=identity)
         )
