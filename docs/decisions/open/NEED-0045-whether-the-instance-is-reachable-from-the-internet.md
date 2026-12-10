@@ -1,7 +1,7 @@
 # NEED-0045 — Whether the instance is reachable from the internet
 
 **Kind:** information
-**Raised in:** the pull request that records the owner's answers of 2026-12-10 on the web-app concept
+**Raised in:** [#718](https://github.com/Jersyfi/taktus/pull/718), which records the owner's answers of 2026-12-10 on the web-app concept
 **Issue:** [#717](https://github.com/Jersyfi/taktus/issues/717)
 **Needed by:** 2027-01-15
 **Foreseeable since:** DEC-0253, where the owner chose OAuth for hosted assistants, and the web-app study of 2026-12-09 (DEC-0250)

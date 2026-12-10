@@ -1,7 +1,7 @@
 # NEED-0044 — The chat app shown online, and able to write to a person directly
 
 **Kind:** action
-**Raised in:** the pull request that records the owner's answers of 2026-12-10 on the web-app concept
+**Raised in:** [#718](https://github.com/Jersyfi/taktus/pull/718), which records the owner's answers of 2026-12-10 on the web-app concept
 **Issue:** [#716](https://github.com/Jersyfi/taktus/issues/716)
 **Needed by:** 2026-12-31
 **Foreseeable since:** DEC-0258, where the owner decided that a request reaches each holder of its role, and the web-app study of 2026-12-09 (DEC-0250), which found why the app shows as offline
