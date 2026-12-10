@@ -65,6 +65,7 @@ def every_field() -> dict[str, Any]:
     document["slo"] = {"freshness": "24h", "latency": "90s", "completion": 0.95}
     document["escalation"] = {"role": "support", "react_within": "30m", "path": "ledger"}
     document["heal_limit"] = 5
+    document["visibility"] = "starter"
     document["frame"] = {"changes": ["work", "takeover"]}
     for step in document["steps"]:
         if step["id"] == "verify-answer":

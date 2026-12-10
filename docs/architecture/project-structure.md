@@ -447,9 +447,25 @@ role it would tie the core to a model stack and the removal test would be lost.
   `DELETE /session` ends it. The middleware `SessionCookies` hands the cookie to every route as
   the request's credential, the stream of changes included, and refuses a write with it from
   another site. The identity component keeps the session (`BrowserSession`, table
-  `browser_session`) under a digest of its token. The composition root binds its repository and
-  its lifetime, `TAKTUS_SESSION_HOURS`, in every composition (`daemon.py`, `local.py`,
-  `replay.py`; `settings.py`).
+  `browser_session`) under a digest of its token, and a sign-out removes it (ADR-0340). The
+  composition root binds its repository and its lifetime, `TAKTUS_SESSION_HOURS`, in every
+  composition (`daemon.py`, `local.py`, `replay.py`; `settings.py`).
+- **A credential is found before a tenant is known** through the credential index (ADR-0340):
+  `ports/credentials.py`, `adapters/driven/postgres/credentials.py` (table `credential_index`,
+  migration 0114) and `adapters/driven/memory/credentials.py`. The identity directory writes a
+  row in the transaction that gives a key, an agent key or a session, ends a replaced key's row
+  and removes a session's at sign-out; a lookup reads the index and then the one identity it
+  names. Every composition binds it beside the sessions (`Stores.credentials`,
+  `Stores.sessions`), and the scheduler's look sweeps what expired or ended
+  (`IdentityDirectory.sweep_credentials`). A tenant's restore indexes its keys again
+  (`archive.py`).
+- **A run that is its starter's alone** (ADR-0339): a version's `visibility: starter` is copied
+  onto each run it creates through the run component's port `Visibilities`, which
+  `composition/levels.py` (`VersionVisibilities`) answers from the versions in every
+  composition. Every place that names a run hands the run's starter to the reporting component's
+  one predicate (`RunRef.starter`); one that names runs without holding them asks the run
+  component's query `starters`. `composition/escalations.py` sends such a run's escalation to
+  no role.
 - **The MCP surface** is the `api` role's too (`adapters/driving/rest/agent_surface.py`,
   ADR-0131), mounted at `<prefix>/mcp`. Each request is authenticated by its agent key and
   answered by a server built for that person and the rights of their roles; the MCP library is
@@ -569,7 +585,8 @@ role it would tie the core to a model stack and the removal test would be lost.
   whose sentences are the phrasebooks' `briefs` (`composition/phrasebooks/`), and sorts what a
   watch has not handled (`domain/service/backlog.py`). `composition/escalations.py` and
   `composition/partner_exchange.py` deliver a current entry on its own and summarise the rest once
-  per role, and record a rehearsal's escalation as not sent (ADR-0338); `composition/chains.py`, `objectives.py`, `stages.py` and `guides.py` give their
+  per role, and record a rehearsal's escalation, and that of a run that is its starter's alone,
+  as not sent (ADR-0338, ADR-0339); `composition/chains.py`, `objectives.py`, `stages.py` and `guides.py` give their
   reports a brief, and `composition/reports.py` says a role's scheduled report in the tenant's
   phrasebook, which `composition/daemon.py` hands it.
 - **The load measurement** (S-04, ADR-0223) is `adapters/driving/cli/load_command.py`: it

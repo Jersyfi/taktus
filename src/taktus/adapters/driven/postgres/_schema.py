@@ -108,6 +108,7 @@ process_version = Table(
     Column("control", JSONB),  # where the control sits; null is Taktus's (ADR-0272)
     Column("contracts", JSONB),  # the data contract of every partner exchange (ADR-0273)
     Column("tolerances", JSONB),  # the tolerance of a variable step before cases (ADR-0300)
+    Column("visibility", Text),  # who reads its runs; null is `process` (ADR-0339)
     Column("inputs", JSONB, nullable=False),
     Column("author", Text),
     Column("reason", Text),
@@ -1023,6 +1024,7 @@ run = Table(
     Column("org_unit_month", Text),  # the month it committed its budget to its unit's quota
     Column("classes", JSONB),  # the levels per class of request it took on (ADR-0215)
     Column("case_class", Text),  # the class its class step named (ADR-0215)
+    Column("visibility", Text),  # who reads it; null is `process` (ADR-0339)
     Column("state", Text, nullable=False),
     Column("cause", Text),
     Column("reason", Text),
@@ -1278,6 +1280,23 @@ worker_relay_chunk = Table(
     PrimaryKeyConstraint("request_id", "seq"),
 )
 
+# A credential looked up before its tenant is known (ADR-0340): the digest of an account key, an
+# agent key or a browser session's token, and where it belongs. A tenant's transaction writes
+# its own rows; a lookup and the sweep read every tenant's in a transaction that sets
+# `CREDENTIALS_SETTING`, as the relay's does `RELAY_SETTING`.
+credential_index = Table(
+    "credential_index",
+    metadata,
+    _tenant(),
+    Column("digest", Text, nullable=False),
+    Column("kind", Text, nullable=False),  # key, agent_key or session
+    Column("identity", Text, nullable=False),
+    _at("expires_at", nullable=True),
+    _at("ended_at", nullable=True),
+    PrimaryKeyConstraint("tenant", "digest"),
+    Index("credential_index_digest", "digest"),
+)
+
 # Every table the application touches, for the grants and the row-level security policies.
 TENANT_SCOPED: tuple[Table, ...] = (
     process,
@@ -1314,6 +1333,11 @@ transaction of its own."""
 RELAY_SETTING = "taktus.relay"
 """The session setting the relay's own policy reads (migration 0087, ADR-0156): `on`, and the
 outbound binding's tables are visible. Only the relay store sets it, in transactions of its own."""
+
+CREDENTIALS_SETTING = "taktus.credentials"
+"""The session setting the credential index's own policies read (migration 0114, ADR-0340):
+`on`, and every tenant's rows of `credential_index` may be read and swept. Only the index's
+lookup and sweep set it, in transactions of their own."""
 
 
 def _document_table(name: str) -> Table:

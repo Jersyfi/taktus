@@ -47,6 +47,13 @@ class Mapper(Protocol):
 
 
 @runtime_checkable
+class RemovingMapper(Mapper, Protocol):
+    """A mapper whose rows may be removed: only a credential's (ADR-0340)."""
+
+    async def remove(self, connection: AsyncConnection, tenant: Tenant, id: str) -> None: ...
+
+
+@runtime_checkable
 class QueriedMapper(Mapper, Protocol):
     """A mapper that answers the queries of the port's `Queried` from its rows (ADR-0094)."""
 
@@ -263,6 +270,7 @@ class ProcessVersionMapper:
                 "control": document.get("control"),
                 "contracts": document.get("contracts") or None,
                 "tolerances": document.get("tolerances") or None,
+                "visibility": _visibility(document),
                 "inputs": document.get("inputs", {}),
                 "author": document.get("author"),
                 "reason": document.get("reason"),
@@ -319,11 +327,19 @@ class ProcessVersionMapper:
                 "control": row.control,
                 "contracts": row.contracts,
                 "tolerances": row.tolerances or {},
+                "visibility": row.visibility,
                 "inputs": row.inputs,
                 "author": row.author,
                 "reason": row.reason,
             }
         )
+
+
+def _visibility(document: Document) -> str | None:
+    """Who reads a version's or a run's runs (ADR-0339): null for `process`, the default, so
+    that a row written before the column says the same as one written after it."""
+    value = document.get("visibility")
+    return None if value in (None, "process") else str(value)
 
 
 def _step_row(step: Document) -> dict[str, Any]:
@@ -558,6 +574,7 @@ class RunMapper:
                 "org_unit_month": document.get("org_unit_month"),
                 "classes": document.get("classes"),
                 "case_class": document.get("case_class"),
+                "visibility": _visibility(document),
                 "state": document["state"],
                 "cause": document.get("cause"),
                 "reason": document.get("reason"),
@@ -810,6 +827,7 @@ class RunMapper:
                 "org_unit_month": row.org_unit_month,
                 "classes": row.classes,
                 "case_class": row.case_class,
+                "visibility": row.visibility,
                 "state": row.state,
                 "cause": row.cause,
                 "reason": row.reason,
@@ -883,7 +901,17 @@ def _step_run_from(
 
 
 _RUN_FIELDS = frozenset(
-    {"plan_id", "process_version", "identity", "autonomy_level", "rehearsal", "state", "cause"}
+    {
+        "id",
+        "plan_id",
+        "process_version",
+        "identity",
+        "autonomy_level",
+        "rehearsal",
+        "visibility",
+        "state",
+        "cause",
+    }
 )
 """The fields of a run's document a query may name: the run row's own columns of one value."""
 
@@ -1150,6 +1178,11 @@ class BrowserSessionMapper:
     async def list(self, connection: AsyncConnection, tenant: Tenant) -> list[Document]:
         rows = await _all(connection, s.browser_session, tenant, s.browser_session.c.id)
         return [self._from(row) for row in rows]
+
+    async def remove(self, connection: AsyncConnection, tenant: Tenant, id: str) -> None:
+        """A sign-out: the session is not kept (ADR-0340)."""
+        table = s.browser_session
+        await connection.execute(delete(table).where(table.c.tenant == tenant, table.c.id == id))
 
     @staticmethod
     def _from(row: Row[Any]) -> Document:

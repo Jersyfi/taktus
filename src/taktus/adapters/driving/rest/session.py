@@ -3,7 +3,8 @@
 A person exchanges their account key once, `POST /session` with `Authorization: Bearer`, for a
 session cookie. The cookie is `HttpOnly`, so the page's scripts cannot read it. It is `Secure`,
 so the browser sends it over HTTPS only (and to `localhost`). It is `SameSite=Strict`, so the
-browser does not send it with a request another site starts. `DELETE /session` ends it.
+browser does not send it with a request another site starts. `DELETE /session` ends it, and
+the server removes the session (ADR-0340).
 
 Wherever the surface accepts the account key, it accepts the cookie. `SessionCookies` turns a
 cookie into the request's credential before any route reads it, as the internal scheme
@@ -156,8 +157,9 @@ def router(services: RestServices, base: str) -> APIRouter:
     @routes.delete(
         "/session",
         summary="Sign out of the web app",
-        description="The session the cookie names ends now, and the answer clears the cookie. "
-        "Signing out without a session clears the cookie too.",
+        description="The session the cookie names ends now: the server removes it, and its "
+        "row of the credential index, and keeps no record of it (ADR-0340). The answer clears "
+        "the cookie. Signing out without a session clears the cookie too.",
         status_code=204,
         responses={
             204: {"description": "Signed out."},

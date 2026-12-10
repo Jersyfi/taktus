@@ -167,6 +167,22 @@ ACTS: dict[str, str] = {
     "taktus.components.catalog.domain.model.maturity.ConformanceResult": (
         f"{ACT}: one conformance run, and who started it"
     ),
+    "taktus.components.reporting.domain.model.levels.RunFacts": (
+        f"{ACT}: one run, the person it is read by alone where it is theirs alone (ADR-0339), "
+        "and what that run consumed"
+    ),
+    "taktus.components.reporting.domain.model.levels.RunAtVersion": (
+        f"{ACT}: one run of a version, and the person it is read by alone where it is theirs "
+        "alone (ADR-0339)"
+    ),
+    "taktus.components.reporting.domain.model.levels.RunActivity": (
+        f"{ACT}: one run with a step running now, and the person it is read by alone where it "
+        "is theirs alone (ADR-0339)"
+    ),
+    "taktus.components.reporting.domain.model.levels.OriginFacts": (
+        f"{ACT}: the path back to one result, and for each run on it that is one person's "
+        "alone, that person (ADR-0339)"
+    ),
     "taktus.components.reporting.domain.model.report.Happened": (
         f"{ACT}: one entry of a report's history, and who acted"
     ),

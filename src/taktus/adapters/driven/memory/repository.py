@@ -28,6 +28,8 @@ class MemoryRepository[T: Stored]:
         pending: T | None = transaction.puts.get((self._kind, id))
         if pending is not None:
             return pending  # frozen: handing out the object itself is safe
+        if (self._kind, id) in transaction.removed:
+            return None
         return self._persistence.table(self._kind, tenant).get(id)
 
     async def put(self, tenant: Tenant, item: T) -> None:
@@ -35,6 +37,7 @@ class MemoryRepository[T: Stored]:
         own = item.document().get("tenant")
         if own is not None and own != tenant:
             raise WrongTenant(own, tenant)
+        transaction.removed.discard((self._kind, item.id))
         transaction.puts[(self._kind, item.id)] = item
 
     async def list(self, tenant: Tenant) -> Sequence[T]:
@@ -43,7 +46,16 @@ class MemoryRepository[T: Stored]:
         for (kind, id), item in transaction.puts.items():
             if kind == self._kind:
                 merged[id] = item
+        for kind, id in transaction.removed:
+            if kind == self._kind:
+                merged.pop(id, None)
         return list(merged.values())
+
+    async def remove(self, tenant: Tenant, id: str) -> None:
+        """`Removable`: the item is gone once the transaction commits."""
+        transaction = self._persistence.current(tenant)
+        transaction.puts.pop((self._kind, id), None)
+        transaction.removed.add((self._kind, id))
 
     async def newest(
         self,

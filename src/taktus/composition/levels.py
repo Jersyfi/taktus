@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from taktus.components.decision.domain.model import Request
 from taktus.components.process.domain.model import (
@@ -47,6 +47,7 @@ from taktus.components.reporting.domain.model import (
     Wait,
 )
 from taktus.components.reporting.ports.levels import OPEN_RUNS, RunPage
+from taktus.components.run.application.query import starters
 from taktus.components.run.domain.model import WAITING, WORKING, Run, RunState, StepRun, StepState
 from taktus.components.value.application.query import CorrectionRates
 from taktus.ports.ledger import Ledger
@@ -172,7 +173,10 @@ class RepositoryLevelRecords:
                     if earlier:
                         path.append(max(earlier, key=lambda r: r.ledger_seq))
                 index += 1
-        return OriginFacts(tenant=tenant, run_id=run_id, step_id=step_id, records=tuple(path))
+            read_by = await starters(self._runs, tenant, {r.run_id for r in path})
+        return OriginFacts(
+            tenant=tenant, run_id=run_id, step_id=step_id, records=tuple(path), read_by=read_by
+        )
 
     async def process(
         self,
@@ -195,7 +199,7 @@ class RepositoryLevelRecords:
             if page is not None:
                 runs, older = await self._runs_of(tenant, found.ref, page)
                 counted = await self._runs.count(
-                    tenant, ("state",), where={"process_version": (found.ref,)}
+                    tenant, ("state", "visibility"), where={"process_version": (found.ref,)}
                 )
             trials = await self._tried(tenant)
         return ProcessFacts(
@@ -226,7 +230,8 @@ class RepositoryLevelRecords:
             ),
             runs=tuple(at_version(r) for r in runs),
             counts=tuple(
-                StateCount(state=str(state), runs=n) for (state,), n in sorted(counted.items())
+                StateCount(state=str(state), runs=n, alone=visibility == "starter")
+                for (state, visibility), n in sorted(counted.items(), key=_counted_order)
             ),
             older=None if older is None else at_version(older),
             exactness=statement_of(found, await measured_of(self._rates, tenant, found)),
@@ -264,7 +269,7 @@ class RepositoryLevelRecords:
         async with self._work.transaction(tenant):
             processes = list(await self._processes.list(tenant))
             versions = {v.ref: v for v in await self._versions.list(tenant)}
-            counted = await self._runs.count(tenant, ("process_version", "state"))
+            counted = await self._runs.count(tenant, ("process_version", "state", "visibility"))
             running = await self._runs.having(tenant, "step_runs.state", str(StepState.RUNNING))
             trials = await self._tried(tenant)
             entry = None if self._tenants is None else await self._tenants.get(tenant)
@@ -302,6 +307,11 @@ class RepositoryLevelRecords:
         )
 
 
+def _counted_order(item: tuple[tuple[Any, ...], int]) -> tuple[str, ...]:
+    """Counted groups in a stable order, a null where a value is absent read as nothing."""
+    return tuple("" if value is None else str(value) for value in item[0])
+
+
 async def measured_of(
     rates: CorrectionRates | None, tenant: Tenant, version: ProcessVersion | None
 ) -> tuple[int, int] | None:
@@ -330,26 +340,30 @@ def statement_of(
 
 
 def counts_of(tenant: Tenant, counted: Mapping[tuple[Any, ...], int]) -> tuple[RunCount, ...]:
-    """The runs of each process version counted by state, as the overview counts them: whether
-    a state works or waits is the run component's own definition, `WORKING` and `WAITING`. A
-    version whose runs have all ended counts zero of each (ADR-0067 §2, ADR-0094)."""
-    working: dict[str, int] = {}
-    waiting: dict[str, int] = {}
-    for (process_version, state), n in counted.items():
-        working.setdefault(process_version, 0)
-        waiting.setdefault(process_version, 0)
+    """The runs of each process version counted by state and by whether each is its starter's
+    alone, as the overview counts them: whether a state works or waits is the run component's
+    own definition, `WORKING` and `WAITING`. A version whose runs have all ended counts zero of
+    each (ADR-0067 §2, ADR-0094). The runs that are each their starter's alone are counted
+    apart, so that the one predicate can withhold them (ADR-0339)."""
+    working: dict[tuple[str, bool], int] = {}
+    waiting: dict[tuple[str, bool], int] = {}
+    for (process_version, state, visibility), n in counted.items():
+        key = (str(process_version), visibility == "starter")
+        working.setdefault(key, 0)
+        waiting.setdefault(key, 0)
         if RunState(state) in WORKING:
-            working[process_version] += n
+            working[key] += n
         elif RunState(state) in WAITING:
-            waiting[process_version] += n
+            waiting[key] += n
     return tuple(
         RunCount(
             tenant=tenant,
             process_version=version,
-            working=working[version],
-            waiting=waiting[version],
+            working=working[(version, alone)],
+            waiting=waiting[(version, alone)],
+            alone=alone,
         )
-        for version in sorted(working)
+        for version, alone in sorted(working)
     )
 
 
@@ -369,6 +383,7 @@ def at_version(run: Run) -> RunAtVersion:
         running=tuple(s.step_id for s in run.step_runs if s.state is StepState.RUNNING),
         created_at=run.created_at,
         ended=run.state not in WORKING | WAITING,
+        read_by=run.private_to,
     )
 
 
@@ -382,6 +397,7 @@ def activity_of(run: Run) -> RunActivity:
         process_version=run.process_version,
         state=str(run.state),
         rehearsal=run.rehearsal,
+        read_by=run.private_to,
         running=tuple(
             RunningStep(
                 id=s.step_id,
@@ -440,6 +456,7 @@ def facts_of(
         steps=tuple(steps),
         created_at=run.created_at,
         updated_at=run.updated_at,
+        read_by=run.private_to,
     )
 
 
@@ -498,3 +515,17 @@ class VersionStatements:
             return exactness.statement(version.ref, version.name, version.steps, measured).render()
         except (InvalidStatement, InvalidProcess):
             return None
+
+
+class VersionVisibilities:
+    """`run.ports.Visibilities` over the process's versions: who reads the runs of a version,
+    which a run copies when it is created (ADR-0339)."""
+
+    def __init__(self, work: UnitOfWork, versions: Repository[ProcessVersion]) -> None:
+        self._work = work
+        self._versions = versions
+
+    async def of(self, tenant: Tenant, process_version: str) -> Literal["process", "starter"]:
+        async with self._work.transaction(tenant):
+            version = await self._versions.get(tenant, process_version)
+        return "process" if version is None else version.visibility

@@ -60,7 +60,7 @@ class Views:
         return acting.residency_view(self._facts(), "eu")
 
     async def wrong_result(
-        self, tenant: str, run_id: str, step_id: str, visible: frozenset[str]
+        self, tenant: str, run_id: str, step_id: str, visible: frozenset[str], *, reader: str
     ) -> Any:
         if run_id != "run_seen":
             return None

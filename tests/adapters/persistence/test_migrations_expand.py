@@ -21,6 +21,7 @@ every other test of the session relies on.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
@@ -234,3 +235,99 @@ async def test_migrating_on_start_leaves_a_newer_schema_as_it_is(
     [(version,)] = run(url, "SELECT version_num FROM alembic_version")
     assert version == "9999_newer"
     await check_schema(persistence.engine)
+
+
+def test_0114_indexes_every_key_and_live_session_and_makes_every_turn_its_persons(
+    blank: str,
+) -> None:
+    """Migration 0114 fills the credential index from the keys and the sessions every tenant
+    holds, and marks each run a conversation names as its person's alone (ADR-0340, ADR-0339).
+    It reads each tenant as the application role in that tenant's own setting, so a migrating
+    user that is no superuser fills it too."""
+    command.upgrade(configuration(blank), "0113")
+    conversation = json.dumps(
+        {
+            "id": "cnv",
+            "turns": [
+                {"speaker": "person", "text": "hi"},
+                {"speaker": "taktus", "text": "hello", "run": "run_turn"},
+            ],
+            "thinking": "run_thinking",
+        }
+    )
+    with administration(blank) as connection:
+        for tenant in ("acme", "beta"):
+            connection.execute(
+                "INSERT INTO tenant (id, name, created_at) VALUES (%(t)s, %(t)s, now())",
+                {"t": tenant},
+            )
+            connection.execute(
+                "INSERT INTO identity (tenant, id, org_path, key_digest, agent_key_digest, "
+                "created_at) VALUES (%(t)s, 'idn_ada', %(path)s, %(key)s, %(agent)s, now())",
+                {
+                    "t": tenant,
+                    "path": json.dumps([tenant]),
+                    "key": f"key-{tenant}",
+                    "agent": f"agent-{tenant}",
+                },
+            )
+            for session, ended, hours in (
+                ("live", False, 12),
+                ("ended", True, 12),
+                ("old", False, -1),
+            ):
+                connection.execute(
+                    "INSERT INTO browser_session (tenant, id, identity, key_digest, created_at, "
+                    "expires_at, ended_at) VALUES (%(t)s, %(id)s, 'idn_ada', %(key)s, now(), "
+                    "now() + make_interval(hours => %(hours)s), "
+                    "CASE WHEN %(ended)s THEN now() END)",
+                    {
+                        "t": tenant,
+                        "id": f"{session}-{tenant}",
+                        "key": f"key-{tenant}",
+                        "hours": hours,
+                        "ended": ended,
+                    },
+                )
+            for run_id in ("run_turn", "run_thinking", "run_other"):
+                connection.execute(
+                    "INSERT INTO run (tenant, id, plan_id, process_version, identity, "
+                    "autonomy_level, budget, steps, work, inputs, rehearsal, state, created_at, "
+                    "updated_at) VALUES (%(t)s, %(id)s, 'pln', 'p@1', 'idn_ada', 2, '{}', '[]', "
+                    "'{}', '{}', false, 'finished', now(), now())",
+                    {"t": tenant, "id": run_id},
+                )
+            connection.execute(
+                "INSERT INTO conversation (tenant, id, at, document) "
+                "VALUES (%(t)s, 'cnv', now(), %(document)s)",
+                {"t": tenant, "document": conversation},
+            )
+    command.upgrade(configuration(blank), "0114")
+    indexed = run(
+        blank, "SELECT tenant, digest, kind, identity FROM credential_index ORDER BY tenant, digest"
+    )
+    assert indexed == [
+        (tenant, digest, kind, "idn_ada")
+        for tenant in ("acme", "beta")
+        for digest, kind in sorted(
+            [
+                (f"agent-{tenant}", "agent_key"),
+                (f"key-{tenant}", "key"),
+                (f"live-{tenant}", "session"),
+            ]
+        )
+    ]
+    marked = run(blank, "SELECT tenant, id, visibility FROM run ORDER BY tenant, id")
+    assert marked == [
+        (tenant, run_id, visibility)
+        for tenant in ("acme", "beta")
+        for run_id, visibility in (
+            ("run_other", None),
+            ("run_thinking", "starter"),
+            ("run_turn", "starter"),
+        )
+    ]
+    [(declared,)] = run(blank, f"SELECT {OLDEST_CODE}()")
+    assert declared == "0114", "the previous release leaves readiness when 0114 runs"
+    [(role,)] = run(blank, "SELECT current_user")
+    assert role != "taktus_app", "the migration gave the role back"

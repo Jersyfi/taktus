@@ -35,6 +35,7 @@ from taktus.components.reporting.domain.model.acting import (
 )
 from taktus.components.reporting.domain.service import acting
 from taktus.components.reporting.domain.service import variants as variant_views
+from taktus.components.run.application.query import starters
 from taktus.components.run.application.query.blocked_time import BlockedTime
 from taktus.components.run.application.service.stops import Stops
 from taktus.components.run.domain.model import Run, RunError, parse_work
@@ -42,7 +43,7 @@ from taktus.composition.maturity import InstanceCatalogue
 from taktus.composition.pools import Pools
 from taktus.ports.clock import Clock
 from taktus.ports.ledger import Ledger
-from taktus.ports.persistence import ProvenanceStore, Repository, Tenant, UnitOfWork
+from taktus.ports.persistence import ProvenanceStore, Queried, Repository, Tenant, UnitOfWork
 from taktus.ports.worker import UnaskedWorker
 from taktus.shared.v1 import EGRESS_KINDS
 
@@ -66,7 +67,7 @@ class ActingReads:
         processes: Repository[Process],
         versions: Repository[ProcessVersion],
         maturities: Repository[AdapterMaturity],
-        runs: Repository[Run],
+        runs: Queried[Run],
         catalogue: InstanceCatalogue,
         pools: Pools,
         residency: TenantResidency,
@@ -124,12 +125,18 @@ class ActingReads:
         return acting.residency_view(facts, permitted)
 
     async def wrong_result(
-        self, tenant: Tenant, run_id: str, step_id: str, visible: frozenset[str]
+        self, tenant: Tenant, run_id: str, step_id: str, visible: frozenset[str], *, reader: str
     ) -> WrongResultView | None:
-        """None where the run does not exist or is one the reader may not see."""
+        """None where the run does not exist or is one the reader may not see: of a process
+        outside `visible`, or another person's alone (ADR-0339). A run it reached that the
+        reader may not see is left out alike."""
         async with self._work.transaction(tenant):
             run = await self._runs.get(tenant, run_id)
-            if run is None or run.process_version.split("@", 1)[0] not in visible:
+            if (
+                run is None
+                or run.process_version.split("@", 1)[0] not in visible
+                or run.private_to not in (None, reader)
+            ):
                 return None
             own = next(
                 (p for p in await self._provenance.of_run(tenant, run_id) if p.step_id == step_id),
@@ -139,6 +146,7 @@ class ActingReads:
                 p
                 for p in await self._provenance.derived(tenant, run_id, step_id)
                 if p.process_version.split("@", 1)[0] in visible
+                and await self._read_by(tenant, p.run_id) in (None, reader)
             ]
             touched = {run_id, *(p.run_id for p in reached)}
             egress = [
@@ -148,6 +156,12 @@ class ActingReads:
                 if e.kind in EGRESS_KINDS
             ]
         return acting.wrong_result(run_id, step_id, own, reached, egress)
+
+    async def _read_by(self, tenant: Tenant, run_id: str) -> str | None:
+        """The person a run is read by alone, inside the open transaction; None where whoever
+        may see its process reads it, or where it is not found (ADR-0339)."""
+        run = await self._runs.get(tenant, run_id)
+        return None if run is None else run.private_to
 
     # --- how a process really runs (ADR-0147 §4) ---------------------------------------------
 
@@ -163,6 +177,21 @@ class ActingReads:
                 else await self._versions.get(tenant, f"{process_id}@{process.active_version}")
             )
             travelled = await self._ledger.project(tenant, variant_views.VARIANTS)
+            # A run that is its starter's alone is counted for nobody, nor named as an example
+            # (ADR-0339): the variants of a conversation leave its turns out.
+            alone = await starters(
+                self._runs,
+                tenant,
+                (
+                    run_id
+                    for run_id, ran in travelled.runs.items()
+                    if str(ran["version"]).rpartition("@")[0] == process_id
+                ),
+            )
+        if alone:
+            travelled = variant_views.Travelled(
+                runs={k: v for k, v in travelled.runs.items() if k not in alone}
+            )
         blocks = [b for b in await self._blocked.blocks(tenant) if b.process == process_id]
         waits = [
             variant_views.WaitFact(

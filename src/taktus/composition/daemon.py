@@ -42,6 +42,7 @@ from taktus.adapters.driven.platform import HostPlatform
 from taktus.adapters.driven.postgres import (
     PostgresBackupLog,
     PostgresClaims,
+    PostgresCredentialIndex,
     PostgresLeadership,
     PostgresLedgerSignal,
     PostgresLedgerStore,
@@ -235,7 +236,11 @@ from taktus.composition.guides import InstanceGuides, served_directory
 from taktus.composition.interfaces import broken_interfaces, interfaces_tick
 from taktus.composition.knowledge import IndexedCitations
 from taktus.composition.ledger_signal import LedgerSignal, ledger_signal_tick
-from taktus.composition.levels import RepositoryLevelRecords, VersionStatements
+from taktus.composition.levels import (
+    RepositoryLevelRecords,
+    VersionStatements,
+    VersionVisibilities,
+)
 from taktus.composition.live import LiveHub, LiveOptions, Records, run_listener, state_of
 from taktus.composition.logging import configure, log_effective_configuration
 from taktus.composition.loopback import Loopback, Pools
@@ -667,6 +672,7 @@ async def wire(
             codes=PostgresRepository(persistence, LinkCode),
             sessions=PostgresRepository(persistence, BrowserSession),
             rights=PostgresRepository(persistence, RoleRights),
+            credentials=PostgresCredentialIndex(persistence),
             work=persistence,
             ledger=ledger,
             clock=clock,
@@ -860,6 +866,9 @@ async def wire(
                         persistence,
                         PostgresRepository(persistence, ProcessVersion),
                         CorrectionRates(ledger, persistence),
+                    ),
+                    visibilities=VersionVisibilities(
+                        persistence, PostgresRepository(persistence, ProcessVersion)
                     ),
                     guidance=CatalogGuidance(
                         skill_catalog, agent_catalog, shares=shares.shares, identities=identities
@@ -2092,6 +2101,8 @@ def _start_roles(wired: Wired, stop: asyncio.Event) -> list[asyncio.Task[None]]:
             if on_platform is not None:
                 await on_platform()
             await erase_traces()
+            # And it removes every indexed credential that expired or was replaced (ADR-0340).
+            await wired.identities.sweep_credentials()
             await anchor_chains()
             await look_at_stages()
             await assess_corrections()

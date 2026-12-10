@@ -15,7 +15,9 @@ the newest of its run, within the horizon — is delivered on its own, at most a
 look. A settled one is recorded as `escalation.not_sent` and says nothing. The rest go into one
 summary per role and look, whose message is one line and a link. A rehearsal's escalation is
 recorded as not sent and reaches nobody: a rehearsal acts on nothing, and what it came to is the
-removal verdict or the proposal it was run for (ADR-0338).
+removal verdict or the proposal it was run for (ADR-0338). So is the escalation of a run that is
+its starter's alone, a turn of a person's conversation: no role is told of it, and the person
+reads in their conversation that no answer was formed (ADR-0339).
 
 This is wiring, because the run is the run component's record, the version the process
 component's, the package the governance component's and the channel the reporting component's.
@@ -72,6 +74,9 @@ SETTLED = "settled"
 SUMMARISED = "summarised"
 REHEARSED = "rehearsal"
 """The outcome of an escalation of a rehearsal run, which reaches nobody (ADR-0338)."""
+STARTERS = "starter"
+"""The outcome of an escalation of a run that is its starter's alone: it reaches no role, and
+its starter learns of it where they asked (ADR-0339)."""
 OVERDUE = "escalation.overdue"
 HEALED = "step.healed"
 OWNER = "owner"
@@ -167,6 +172,11 @@ class EscalationWatch:
                 found = await self._facts(tenant, run_id, entry.ts)
                 if entry.rehearsal:
                     await self._record(tenant, found, NOT_SENT, REHEARSED, rehearsal=True)
+                    continue
+                if found.run is not None and found.run.private_to is not None:
+                    # A turn of a person's conversation: it waits for that person, who is told
+                    # in their conversation, and for nobody else (ADR-0339).
+                    await self._record(tenant, found, NOT_SENT, STARTERS)
                     continue
                 key = f"{run_id}#{number}"
                 facts[key] = found

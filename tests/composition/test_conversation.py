@@ -43,6 +43,7 @@ from taktus.adapters.driving.rest.agent_surface import BUILD_RIGHTS, BY_NAME
 from taktus.components.command.application.service import CommissionPlanHandler
 from taktus.components.command.application.service.conversations import Conversations
 from taktus.components.command.domain.model.conversation import ACTS, ActState, Conversation
+from taktus.components.decision.domain.model import Request
 from taktus.components.process.application.service.proposals import Proposals
 from taktus.components.process.application.service.register_version import (
     RegisterProcessVersion,
@@ -50,12 +51,14 @@ from taktus.components.process.application.service.register_version import (
     parse_bundle,
 )
 from taktus.components.process.domain.model import Process, ProcessVersion, Proposal
-from taktus.components.reporting.domain.model import OwnerChannel
+from taktus.components.reporting.application.query import LevelQueries
+from taktus.components.reporting.domain.model import OwnerChannel, Reader
 from taktus.components.run.application.service import ResumeRun, RunEngine
 from taktus.components.run.domain.model import Run, RunState
 from taktus.composition.agent_surface import AgentSurface
 from taktus.composition.building import BuildActs
 from taktus.composition.conversation import ConversationActs, ConversationInChat
+from taktus.composition.levels import RepositoryLevelRecords, VersionVisibilities
 from taktus.composition.owner_channel import OwnerAnswers
 from taktus.composition.workspace import workspace_of
 from taktus.ports.connector import Intake, IntakeIntent, IntakeReplyTo, Sender, SenderKind
@@ -127,6 +130,7 @@ class World:
             telemetry=NoTelemetry(),
             connectors=StaticConnectorPool([("connector.loopback", loopback)]),
             queue=self.queue,
+            visibilities=VersionVisibilities(self.persistence, self.versions),
         )
         commission = CommissionPlanHandler(
             MemoryRepository(self.persistence, Command),
@@ -228,6 +232,37 @@ class World:
         return run, await self.talking.view(await self.who())
 
 
+async def test_a_turn_is_read_by_its_person_and_by_nobody_else() -> None:
+    """UC-1.14 §2, "Nobody reads another person's conversation": the turn's run is its person's
+    alone, copied from S-09's `visibility: starter` when it was created (ADR-0339). An
+    administrator of the tenant, who holds the owner role, reads it nowhere and counts it nowhere;
+    the person reads it."""
+    world = await World().setup()
+    run, _ = await world.turn("hello", answer("Hello."))
+    assert run.visibility == "starter" and run.private_to == WHO
+    levels = LevelQueries(
+        RepositoryLevelRecords(
+            world.persistence,
+            world.runs,
+            world.processes,
+            world.versions,
+            MemoryProvenanceStore(world.persistence),
+            MemoryRepository(world.persistence, Request),
+        )
+    )
+    mine = Reader(tenant=TENANT, identity=WHO, roles=("ops",))
+    administrator = Reader(tenant=TENANT, identity="idn_admin", roles=("owner",))
+    assert await levels.run(mine, run.id) is not None
+    assert await levels.run(administrator, run.id) is None
+    assert await levels.stages(administrator, run.id) is None
+    for reader, seen in ((mine, [run.id]), (administrator, [])):
+        level = await levels.process(reader, "s09-conversation-turn")
+        assert level is not None, "the process itself stays visible"
+        document = level.document()
+        assert [r["id"] for r in document.get("runs", [])] == seen
+        assert not document.get("counts"), "the turns are counted for nobody"
+
+
 class _NoSecrets:
     def carried_by(self, text: str) -> bool:
         return False
@@ -241,7 +276,7 @@ async def test_a_turn_runs_as_a_budgeted_process_and_its_act_waits_for_the_yes()
     )
 
     assert run.state is RunState.FINISHED, run
-    assert run.identity == WHO and run.process_version == "s09-conversation-turn@1"
+    assert run.identity == WHO and run.process_version == "s09-conversation-turn@2"
     assert run.budget is not None, "the turn runs under its budget"
     async with world.persistence.transaction(TENANT):
         kinds = {e.kind for e in await world.ledger.entries(TENANT) if e.refs.run_id == run.id}

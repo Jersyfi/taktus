@@ -646,6 +646,7 @@ def read_bundle(bundle: Document) -> tuple[ProcessVersion, list[str]]:
             change=_change(bundle.get("change")),
             control=_control(bundle.get("control")),
             contracts=_contracts(bundle.get("contracts")),
+            visibility=bundle.get("visibility", "process"),
             author=bundle.get("author"),
             reason=bundle.get("reason"),
         )

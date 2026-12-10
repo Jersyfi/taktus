@@ -123,6 +123,15 @@ class Repository[T: Identified](Protocol):
     async def list(self, tenant: Tenant) -> Sequence[T]: ...
 
 
+class Removable[T: Identified](Repository[T], Protocol):
+    """A repository whose items may be removed: a credential that ended is not kept (ADR-0340).
+    Every other aggregate's history is kept, and its repository removes nothing."""
+
+    async def remove(self, tenant: Tenant, id: str) -> None:
+        """Remove the item of that id; nothing where there is none."""
+        ...
+
+
 class Mark(Value):
     """A place in the newest-first order of a repository: the creation time and the id of the
     last aggregate a reader received. The next page starts after it (ADR-0094)."""
@@ -169,6 +178,13 @@ class Queried[T: Identified](Repository[T], Protocol):
         """The aggregates whose field holds `value`: a field equal to it, or a list with an
         element whose field equals it."""
         ...
+
+
+class NotRemovable(PersistenceError):
+    """A removal of an aggregate whose storage keeps every item."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(f"{kind}: an item is kept, never removed")
 
 
 class NotQueryable(PersistenceError):

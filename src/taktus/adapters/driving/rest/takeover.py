@@ -62,7 +62,9 @@ async def visible_to(services: RestServices, who: Resolution, run_id: str) -> bo
         run = await services.runs.get(who.tenant, run_id)
     if run is None:
         return False
-    ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+    ref = RunRef(
+        id=run.id, tenant=run.tenant, process_version=run.process_version, starter=run.private_to
+    )
     return visibility.may_see(reader, ref)
 
 

@@ -329,6 +329,7 @@ from taktus.components.run.ports import (
     Sources,
     Statements,
     Verdict,
+    Visibilities,
     WorkerPool,
     WriteGrants,
 )
@@ -894,7 +895,11 @@ class RunEngine:
         grants: WriteGrants | None = None,
         unit_limits: UnitLimitsPort | None = None,
         claims: Claims | None = None,
+        visibilities: Visibilities | None = None,
     ) -> None:
+        self._visibilities = visibilities
+        """Who reads the runs of each version, copied onto a run when it is created
+        (ADR-0339). None: every run is read by whoever may see its process."""
         self._claims = claims
         """The claim per unit limit that serialises admissions against it (ADR-0298 §1). None:
         two runners admitting against one limit at once may each cross it by one step."""
@@ -1191,6 +1196,9 @@ class RunEngine:
             profile=command.profile,
             org_unit=org_unit,
             org_path=await self._placed(command.tenant, command.identity, command.org_unit),
+            visibility="process"
+            if self._visibilities is None
+            else await self._visibilities.of(command.tenant, command.process_version),
             remedy=command.remedy,
             created_at=now,
             updated_at=now,

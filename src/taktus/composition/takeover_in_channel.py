@@ -312,7 +312,12 @@ class TakeoverInChannel:
             run = await self._runs.get(reader.tenant, run_id)
         if run is None:
             return None
-        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        ref = RunRef(
+            id=run.id,
+            tenant=run.tenant,
+            process_version=run.process_version,
+            starter=run.private_to,
+        )
         return run if visibility.may_see(reader, ref) else None
 
     async def _asked(self, tenant: Tenant, takeover: str) -> PendingAct | None:

@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from taktus.adapters.driven.memory import (
+    MemoryCredentialIndex,
     MemoryLedgerStore,
     MemoryPersistence,
     MemoryProjectionStore,
@@ -25,6 +26,7 @@ from taktus.adapters.driven.memory import (
     MemoryTraceStore,
 )
 from taktus.adapters.driven.postgres import (
+    PostgresCredentialIndex,
     PostgresLedgerStore,
     PostgresPersistence,
     PostgresProjectionStore,
@@ -33,6 +35,7 @@ from taktus.adapters.driven.postgres import (
     PostgresTraceStore,
 )
 from taktus.adapters.driven.postgres.url import for_sqlalchemy
+from taktus.ports.credentials import CredentialIndex
 from taktus.ports.persistence import (
     LedgerStore,
     ProjectionStore,
@@ -60,6 +63,8 @@ class Backend:
     tenants: list[str] = field(default_factory=list)
     projection_store: ProjectionStore | None = None
     traces: Traces | None = None
+    credentials: CredentialIndex | None = None
+    """Where a credential is found before its tenant is known (ADR-0340)."""
 
     def repository[T: Stored](self, kind: type[T]) -> Repository[T]:
         repository: Repository[T] = self._repository(kind)
@@ -94,6 +99,7 @@ async def memory_backend() -> Backend:
         no_tenant_to_create,
         projection_store=MemoryProjectionStore(memory),
         traces=MemoryTraceStore(memory),
+        credentials=MemoryCredentialIndex(memory),
     )
 
 
@@ -123,6 +129,7 @@ async def postgres_backend(postgres_url: str) -> AsyncIterator[Backend]:
             create_tenant,
             projection_store=PostgresProjectionStore(postgres),
             traces=PostgresTraceStore(postgres),
+            credentials=PostgresCredentialIndex(postgres),
         )
     finally:
         await postgres.close()

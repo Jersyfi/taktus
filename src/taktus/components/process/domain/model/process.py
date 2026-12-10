@@ -421,6 +421,8 @@ DEADLINE_NAME = r"^[a-z][a-z0-9_]*$"
 """A deadline's name is a token: `first_answer`, `renewal`."""
 ROLE = r"^[a-z][a-z0-9_.-]*$"
 """A role, as the organisation's structure names it."""
+type Visibility = Literal["process", "starter"]
+"""Who reads a version's runs (ADR-0339): whoever may see the process, or the starter alone."""
 
 
 class DeadlineAction(Value):
@@ -533,6 +535,9 @@ class ProcessVersion(Value):
     control: Control = Field(default_factory=Control)
     """Where its control sits: Taktus (`coupled`, the default) or an external tool (ADR-0272).
     A move between them is a new version; no run in progress changes mode."""
+    visibility: Visibility = "process"
+    """Who reads its runs (ADR-0339). `process`: whoever may see the process. `starter`: each
+    run is read by the person who started it and by nobody else, as a conversation turn is."""
     author: str | None = None
     reason: str | None = None
 
