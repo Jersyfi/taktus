@@ -40,6 +40,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from taktus.adapters.driving.rest import csp
 from taktus.adapters.driving.rest.cursors import marked, unmarked
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
@@ -404,14 +405,19 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
 def mount_web(app: FastAPI, base: str, directory: Path) -> None:
     """Serve the web app's static build at `{base}/app/`. `{base}/app` is redirected to it
     by a relative location, so that a platform that strips the prefix forwards it too. The
-    web app's fonts are served as `font/woff2`, which a slim image's table does not know."""
+    web app's fonts are served as `font/woff2`, which a slim image's table does not know.
+    Every file carries the content security policy in report-only mode, and sends no referrer
+    (ADR-0341)."""
     mimetypes.add_type("font/woff2", ".woff2")
+    policy = csp.mount(app, base, directory)
 
     @app.get(f"{base}{WEB_PATH}", include_in_schema=False)
     async def to_app() -> RedirectResponse:
         return RedirectResponse(url=f"{WEB_PATH.lstrip('/')}/", status_code=308)
 
-    app.mount(f"{base}{WEB_PATH}", WebFiles(directory=directory, html=True), name="web")
+    app.mount(
+        f"{base}{WEB_PATH}", WebFiles(directory=directory, html=True, policy=policy), name="web"
+    )
 
 
 IMMUTABLE = "public, max-age=31536000, immutable"
@@ -422,7 +428,12 @@ it for a year and never ask again (ADR-0318 §4)."""
 class WebFiles(StaticFiles):
     """The web app's build. A file under `_app/immutable/` is named by the hash of its content:
     a new build names a new file, so the browser keeps the old one for good. Every other file —
-    the page itself — is asked again each time, and answered `304` where it did not change."""
+    the page itself — is asked again each time, and answered `304` where it did not change.
+    Each carries the content security policy, in report-only mode, and `Referrer-Policy`."""
+
+    def __init__(self, *, policy: str = "", **given: Any) -> None:
+        super().__init__(**given)
+        self.policy = policy
 
     def file_response(
         self, full_path: Any, stat_result: Any, scope: Any, status_code: int = 200
@@ -430,4 +441,7 @@ class WebFiles(StaticFiles):
         response = super().file_response(full_path, stat_result, scope, status_code)
         path = str(scope.get("path", ""))
         response.headers["Cache-Control"] = IMMUTABLE if "/_app/immutable/" in path else "no-cache"
+        if self.policy:
+            response.headers["Content-Security-Policy-Report-Only"] = self.policy
+        response.headers["Referrer-Policy"] = "no-referrer"
         return response

@@ -94,6 +94,12 @@ origin.
   that one build works under whatever path prefix an instance is served under.
   `scripts/relative.js` makes the page's own references relative after the build and fails the
   build if it finds none to rewrite.
+- `scripts/csp.js` runs after it: it hashes the page's inline script, the bootstrap, and every
+  style attribute the build writes whole, into `build/csp.json`. The instance serves the page with
+  a content security policy in report-only mode built from those hashes, and refuses at its start
+  a build whose file and files disagree (ADR-0341). A style a component computes is set through
+  the style object, which the policy does not check; a style attribute written whole is allowed
+  by its hash only.
 - The image builds it in a stage of its own and carries only `build/`. The `api` role serves it at
   `{prefix}/app/`; the surface it reads is the directory above.
 - It draws what a level hands it: every glyph comes from `reporting` with motion and without, and
