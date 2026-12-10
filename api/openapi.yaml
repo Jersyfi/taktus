@@ -1813,10 +1813,11 @@ paths:
       tags:
       - operation
       summary: The signals, judged against their corridors
-      description: 'Every signal in force whose process you may see, judged now: normal, yellow, red,
-        or not measured with the reason, beside its corridor — the thresholds, the role a red value reaches,
-        where a deviation is worked — and the run and the step that measured the newest value (ADR-0109).
-        A corridor names the operation, a role or a department, never a person.'
+      description: 'Every signal in force whose process you may see — every one, for the owner and the
+        people the owner named, who read the daily report — judged now: normal, yellow, red, or not measured
+        with the reason, beside its corridor — the thresholds, the role a red value reaches, where a deviation
+        is worked — and the run and the step that measured the newest value (ADR-0109). A corridor names
+        the operation, a role or a department, never a person.'
       operationId: list_signals_signals_get
       parameters:
       - name: authorization
@@ -4337,7 +4338,8 @@ paths:
       summary: The instance's health
       description: The release this process runs, whether it may receive traffic and, if not, why, the
         roles it serves and whether it leads; for your tenant, how the backup stands, how many alerts
-        are in effect and how many incidents are open (ADR-0295). `taktusctl health` shows the same.
+        are in effect and how many incidents are open — of those `GET /incidents` lists you, so the count
+        opens a list of that many (ADR-0295). `taktusctl health` shows the same.
       operationId: health_administration_health_get
       parameters:
       - name: authorization

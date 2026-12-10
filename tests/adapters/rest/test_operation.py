@@ -354,9 +354,11 @@ async def test_a_record_whose_process_the_predicate_withholds_is_absent_and_not_
         return process.id not in {"watch", "orders"} and original(reader, process)
 
     monkeypatch.setattr(visibility, "may_see_process", narrowed)
-    incidents = (await http.get(f"{base}/incidents", headers=keys[OWNER])).json()["incidents"]
-    signals = (await http.get(f"{base}/signals", headers=keys[OWNER])).json()["signals"]
-    seen = (await http.get(f"{base}/operation", headers=keys[OWNER])).json()
+    # A reader who does not read the owner's reports: the owner reads every signal, as the
+    # daily report does (`test_counts_agree`).
+    incidents = (await http.get(f"{base}/incidents", headers=keys[OUTSIDER])).json()["incidents"]
+    signals = (await http.get(f"{base}/signals", headers=keys[OUTSIDER])).json()["signals"]
+    seen = (await http.get(f"{base}/operation", headers=keys[OUTSIDER])).json()
     assert incidents == []
     assert [s["signal"] for s in signals] == ["tickets.open", "stock.low"]
     assert seen["incidents"] == {"readable": True, "open": 0, "total": 0}
