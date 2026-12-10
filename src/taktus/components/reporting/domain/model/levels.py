@@ -16,11 +16,14 @@ by the reader's setting and chooses no token itself.
 
 A wait names no person (ADR-0015, protective rule): it names its account, the engine's cause
 token, the step it is held on, the role a decision is addressed to, and the decision requests
-that are open. Nothing here can hold a person's name.
+that are open. No element holds a person's name. The facts of a run that is one person's
+alone say whose it is, `read_by`, so that the one predicate can let that person read it and
+nobody else (ADR-0339); no level draws it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Literal
 
@@ -144,6 +147,9 @@ class RunFacts(Value):
     steps: tuple[StepFacts, ...] = Field(min_length=1)
     created_at: datetime
     updated_at: datetime
+    read_by: str | None = None
+    """The person the run is read by alone, where it is theirs alone (ADR-0339); no level
+    draws it."""
     exactness: Statement | None = None
     """The exactness statement of the version the run executes; None where the version is not
     found (UC-6.9)."""
@@ -197,6 +203,9 @@ class RunAtVersion(Value):
     created_at: datetime
     ended: bool = False
     """Whether the run has ended, by the run component's own definition."""
+    read_by: str | None = None
+    """The person the run is read by alone, where it is theirs alone (ADR-0339); no level
+    draws it."""
 
 
 class StateCount(Value):
@@ -204,6 +213,8 @@ class StateCount(Value):
 
     state: str = Field(min_length=1)
     runs: int = Field(ge=0)
+    alone: bool = False
+    """True where the runs counted are each their starter's alone (ADR-0339)."""
 
 
 class ProcessFacts(Value):
@@ -278,6 +289,9 @@ class RunActivity(Value):
     state: str = Field(min_length=1)
     rehearsal: bool = False
     running: tuple[RunningStep, ...] = ()
+    read_by: str | None = None
+    """The person the run is read by alone, where it is theirs alone (ADR-0339); no level
+    draws it."""
 
     @property
     def process(self) -> str:
@@ -294,6 +308,8 @@ class RunCount(Value):
     process_version: str = Field(min_length=1)
     working: int = Field(default=0, ge=0)
     waiting: int = Field(default=0, ge=0)
+    alone: bool = False
+    """True where the runs counted are each their starter's alone (ADR-0339)."""
 
     @property
     def process(self) -> str:
@@ -322,3 +338,6 @@ class OriginFacts(Value):
     run_id: str = Field(min_length=1)
     step_id: str = Field(min_length=1)
     records: tuple[Provenance, ...] = Field(min_length=1)
+    read_by: Mapping[str, str] = Field(default_factory=dict)
+    """The runs among the records that are one person's alone, each with that person
+    (ADR-0339); no level draws it."""

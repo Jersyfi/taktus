@@ -45,6 +45,7 @@ from taktus.components.reporting.domain.service.backlog import PER_LOOK
 from taktus.components.run.application.service import RunEngine, StartRun
 from taktus.components.run.domain.model import Run, RunState
 from taktus.composition.escalations import EscalationWatch, report_id
+from taktus.composition.levels import VersionVisibilities
 from taktus.ports.ledger import Fact
 from taktus.ports.worker import Limits
 from taktus.shared.v1 import Command, Intent, LedgerRefs, Plan, ReplyTo
@@ -104,6 +105,7 @@ class World:
             ids=FakeIdentifiers(),
             telemetry=NoTelemetry(),
             connectors=StaticConnectorPool([("connector.fake", self.connector)]),
+            visibilities=VersionVisibilities(self.persistence, self.versions),
         )
         self.register = RegisterProcessVersionHandler(
             self.versions,
@@ -129,9 +131,17 @@ class World:
             reports=self.given.owner.queries,
         )
 
-    async def escalated(self, escalation: dict[str, Any] | None, *, rehearsal: bool = False) -> Run:
+    async def escalated(
+        self,
+        escalation: dict[str, Any] | None,
+        *,
+        rehearsal: bool = False,
+        visibility: str | None = None,
+    ) -> Run:
         await self.given.configure()
         document = bundle(escalation)
+        if visibility is not None:
+            document["visibility"] = visibility
         await self.register.execute(RegisterProcessVersion(document, tenant=TENANT, by=OWNER))
         version = parse_bundle(document)
         command = Command(
@@ -208,6 +218,22 @@ async def test_a_rehearsal_s_escalation_reaches_nobody_and_is_handled_once() -> 
     again = await world.watch.look(TENANT)
     assert again == type(again)(), "handled once, and never overdue"
     assert len([e for e in await world.kinds("escalation.")]) == 1
+
+
+async def test_a_turn_s_escalation_waits_for_its_person_and_reaches_no_role() -> None:
+    # A failed conversation turn was delivered to the owner role with its situation (R10-7):
+    # another person's conversation, read with the starter's rights (ADR-0339).
+    world = World()
+    run = await world.escalated({"role": "owner", "react_within": "30m"}, visibility="starter")
+    assert run.visibility == "starter" and run.private_to == OWNER
+    done = await world.watch.look(TENANT)
+    assert done.delivered == ()
+    assert await world.given.owner.queries.one(TENANT, report_id(run.id, 1)) is None
+    assert await world.kinds("escalation.") == [("escalation.not_sent", "starter")]
+    world.clock.current += timedelta(hours=2)
+    again = await world.watch.look(TENANT)
+    assert again == type(again)(), "handled once, and never overdue"
+    assert len(await world.kinds("escalation.")) == 1
 
 
 async def test_a_package_whose_record_lacks_a_part_says_which() -> None:

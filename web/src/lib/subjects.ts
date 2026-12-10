@@ -1,8 +1,8 @@
 // Data-protection requests and the processing evidence, as the HTTP surface answers them
 // (ADR-0176, UC-11.2): `GET`/`POST /subjects/requests`, `…/{id}/confirm`, `…/{id}/withdraw` and
-// `GET /evidence`. A request is prepared by anyone the surface admits and carried out by a person
-// who states that they checked the requester's identity; the page says back what will happen
-// before it sends the confirmation.
+// `GET /evidence`. A request is prepared and carried out by a person whose role holds
+// `tenant.administer`, who states that they checked the requester's identity and enters their
+// account key again; the page says back what will happen before it sends the confirmation.
 
 export type RequestKind = 'access' | 'rectification' | 'erasure' | 'portability';
 export type RequestState = 'prepared' | 'carried_out' | 'withdrawn';
@@ -65,6 +65,14 @@ export function notConfirmable(request: SubjectRequest): string | null {
 }
 
 /** An export as a file the person saves; Taktus keeps no copy. */
+/**
+ * What the page says beside the export's file: it was fetched once, right after the request was
+ * carried out, and only this page holds it. Leaving the page without saving it loses it; Taktus
+ * keeps no copy and hands it out no second time (ADR-0342 §3).
+ */
+export const EXPORT_NOTE =
+	'Fetched once, now: only this page holds it until you leave. Taktus keeps no copy and does not hand it out again.';
+
 export function exportFile(request: SubjectRequest): { name: string; text: string } | null {
 	if (request.export === undefined) return null;
 	return { name: `${request.id}-${request.kind}.json`, text: JSON.stringify(request.export, null, 2) };

@@ -23,6 +23,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from taktus.adapters.driven.memory import MemoryRepository
 from taktus.adapters.driving.rest import build_app
+from taktus.adapters.driving.rest.wiring import BuildRefused
 from taktus.components.identity.domain.model import Right
 from taktus.components.process.application.service.proposals import Propose
 from taktus.components.process.application.service.register_version import (
@@ -461,6 +462,105 @@ async def test_an_agent_plans_and_a_commission_counts_only_once_its_reading_is_c
     settled = await entries(given, "conversation.")
     assert ("conversation.act_confirmed", "done", "idn_ada") in settled
     assert [a for k, _, a in await entries(given, "plan.commissioned")] == ["idn_ada"]
+
+
+ROLE_CHANGE_DONE = {
+    "due": "2026-12-01T09:00:00+00:00",
+    "autonomy_level": 1,
+    "autonomy_reason": "a person carries out every act of the administration",
+}
+
+
+async def role_change_drafted(
+    http: httpx.AsyncClient, base: str, given: Services
+) -> tuple[str, str]:
+    """An administrator whose role holds planning and administering, with a complete plan draft
+    of theirs that gives `idn_new` the role owner, opened in the web app. Their agent key and the
+    draft."""
+    await given.identities.grant(TENANT, "admin", Right.PLAN, by="idn_root")
+    await given.identities.grant(TENANT, "admin", Right.ADMINISTER, by="idn_root")
+    _, account = await given.identities.add(TENANT, "idn_boss", (TENANT, "ops"), roles=("admin",))
+    await given.identities.add(TENANT, "idn_new", (TENANT,), roles=("clerk",))
+    opened = await http.post(
+        f"{base}/plans",
+        json={
+            "said": "make idn_new an owner",
+            "act": "identity.roles",
+            "arguments": {"identity": "idn_new", "roles": "owner"},
+        },
+        headers={"Authorization": f"Bearer {account}"},
+    )
+    draft = opened.json()["draft"]["id"]
+    done = await http.patch(
+        f"{base}/plans/{draft}",
+        json={"fields": ROLE_CHANGE_DONE},
+        headers={"Authorization": f"Bearer {account}"},
+    )
+    assert done.json()["missing"] == [], done.text
+    return await given.identities.issue_agent_key(TENANT, "idn_boss"), str(draft)
+
+
+async def test_an_agent_never_commissions_a_plan_that_carries_an_administrative_act(
+    client: Client_,
+) -> None:
+    """Stage 0, row 0.4 (R10-1): a plan is the acts it carries. The administrator's own agent,
+    which holds every right the act needs, is refused, and nothing changed."""
+    http, given, base = client
+    key, draft = await role_change_drafted(http, base, given)
+    read = await call(http, base, key, "commission_plan", draft=draft)
+    assert read["error"], "never prepared by an assistant: refused before it is read back"
+    assert "ADR-0342" in read["refused"] and "web app" in read["refused"]
+    assert "act" not in read, "nothing waits for a yes"
+    who = await given.identities.identity(TENANT, "idn_new")
+    assert who is not None and who.roles == ("clerk",)
+    assert await entries(given, "plan.commissioned") == []
+    assert await entries(given, "administration.carried_out") == []
+
+
+async def test_a_chat_never_commissions_a_plan_that_carries_an_administrative_act(
+    client: Client_,
+) -> None:
+    """The conversation reaches the same acts as the agent, on its own channel (building.py):
+    commissioning such a plan there is refused as well, and nothing changed."""
+    http, given, base = client
+    _, draft = await role_change_drafted(http, base, given)
+    boss = await given.identities.identity(TENANT, "idn_boss")
+    assert boss is not None
+    try:
+        await given.building.do(boss, "commission_plan", {"draft": draft}, channel="channel.chat")
+    except BuildRefused as refused:
+        assert "ADR-0342" in str(refused)
+    else:
+        raise AssertionError("a chat commissioned a plan that carries an administrative act")
+    who = await given.identities.identity(TENANT, "idn_new")
+    assert who is not None and who.roles == ("clerk",)
+    assert await entries(given, "plan.commissioned") == []
+
+
+async def test_a_chat_never_reads_back_a_plan_that_carries_an_administrative_act(
+    client: Client_,
+) -> None:
+    """ADR-0342 §1: the conversation refuses already to read back the commissioning of such a
+    plan, so no act waits for a yes in a thread; it says the plan is commissioned in the web app
+    with the account key. A plan that carries none is read back as before."""
+    http, given, base = client
+    _, draft = await role_change_drafted(http, base, given)
+    boss = await given.identities.identity(TENANT, "idn_boss")
+    assert boss is not None
+    for asked in (
+        lambda: given.building.read_back(boss, "commission_plan", {"draft": draft}),
+        lambda: given.building.propose(
+            boss, "commission_plan", {"draft": draft}, channel="channel.chat"
+        ),
+    ):
+        try:
+            await asked()
+        except BuildRefused as refused:
+            assert "web app" in str(refused) and "account key" in str(refused)
+            assert "identity.roles" in str(refused)
+        else:
+            raise AssertionError("a chat read back a plan that carries an administrative act")
+    assert await entries(given, "plan.commissioned") == []
 
 
 async def test_an_agent_asks_rehearses_commissions_discards_and_rolls_back_as_the_person(

@@ -164,6 +164,32 @@ async def test_an_event_of_another_tenant_is_not_completed_whatever_the_request_
     assert event is not None and event.status == "awaiting_identity", "nothing was completed"
 
 
+async def test_another_person_s_event_is_not_completed_and_is_answered_as_absent(
+    client: Client,
+) -> None:
+    """Stage 0, row 0.3: an intake event is completed only by its sender (UC-1.14 §2)."""
+    http, given, base = client
+    sender = await given.linked()
+    assert (await http.post(f"{base}/intake/channel.repo", content=b"{}")).status_code == 202
+    _, colleague = await given.identity.person(TENANT, "idn_bob")
+    path = f"{base}/intake-events/dlv_1/complete"
+    theirs = is_problem(
+        await http.post(path, headers={"Authorization": f"Bearer {colleague}"}), 404
+    )
+    absent = is_problem(
+        await http.post(
+            f"{base}/intake-events/dlv_9/complete", headers={"Authorization": f"Bearer {colleague}"}
+        ),
+        404,
+    )
+    assert theirs["title"] == absent["title"]
+    async with given.persistence.transaction(TENANT):
+        event = await given.events.get(TENANT, "dlv_1")
+    assert event is not None and event.status == "awaiting_identity", "nothing was completed"
+    done = await http.post(path, headers={"Authorization": f"Bearer {sender}"})
+    assert done.status_code == 200 and done.json()["identity"] == "idn_ada"
+
+
 async def test_an_unknown_sender_is_answered_in_the_channel_and_nothing_is_kept(
     client: Client,
 ) -> None:

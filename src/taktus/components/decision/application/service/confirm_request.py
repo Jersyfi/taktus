@@ -3,7 +3,8 @@
 Only the person whose answer was read confirms its reading. A confirmed reading takes effect:
 the request becomes `confirmed`, then `applied`, and the decision register gains its entry —
 linked to the run, the step and the request — in the same transaction. A rejected reading
-takes nothing into effect: the request is open again, and the next answer is read afresh.
+takes nothing into effect: the request is open again with the words kept as a note
+(`last_answer`), and the next answer is read afresh.
 
 A decision that took effect is then looked at with the others of its kind, and may lead to a
 rule being proposed, or adopted where it answers a proposal (`rules.py`, ADR-0161).
@@ -32,7 +33,7 @@ from taktus.components.decision.domain.model import RegisterEntry, Request, entr
 from taktus.ports.clock import Clock
 from taktus.ports.ledger import Ledger
 from taktus.ports.persistence import Repository, Tenant, UnitOfWork
-from taktus.shared.v1 import DecisionStatus
+from taktus.shared.v1 import DecisionStatus, LastAnswer
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,10 @@ class ConfirmRequestHandler:
                                 "status": DecisionStatus.OPEN,
                                 "answer_raw": None,
                                 "answer_interpreted": None,
+                                # The words stay with the request as a note (UC-7.4).
+                                "last_answer": LastAnswer(
+                                    text=shaped.answer_raw or reading.option, read="rejected"
+                                ),
                             }
                         ),
                         "answered_by": None,

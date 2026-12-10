@@ -30,7 +30,7 @@ from taktus.components.governance.domain.model import (
     RequestState,
     SubjectRequest,
 )
-from taktus.components.governance.domain.model.subjects import ERASED, KEPT_SHARED
+from taktus.components.governance.domain.model.subjects import ERASED, KEPT_SHARED, subject_digest
 from taktus.components.run.domain.model import Run, RunState
 from taktus.components.run.domain.service.provenance import verify
 from taktus.composition.subjects import RunHoldings
@@ -334,3 +334,53 @@ async def test_a_request_names_a_subject() -> None:
     with pytest.raises(RequestRefused, match="names its subject"):
         await case.prepare(RequestKind.ACCESS, subject="  ")
     assert case.h.clock.now() - AT < timedelta(days=1)
+
+
+# --- what a request keeps, and the export made again (stage 0, row 0.1; ADR-0342 §3) -----------
+
+
+async def test_an_erasure_carried_out_keeps_its_subject_only_as_a_digest() -> None:
+    case = Case()
+    await case.run("cust-1")
+    erasure = await case.prepare(RequestKind.ERASURE)
+    access = await case.prepare(RequestKind.ACCESS, subject="cust-2")
+    done = await case.requests.confirm(TENANT, erasure.id, by="idn_dpo", identity_checked=True)
+    assert done.request.subject == subject_digest("cust-1")
+    stored = await case.requests.get(TENANT, erasure.id)
+    assert stored is not None and "cust-1" not in json.dumps(stored.document())
+    # A request not carried out as an erasure keeps its subject as the person named it.
+    kept = await case.requests.get(TENANT, access.id)
+    assert kept is not None and kept.subject == "cust-2"
+
+
+async def test_carrying_out_records_the_identity_check_as_an_entry_of_its_own() -> None:
+    case = Case()
+    await case.run("cust-1")
+    request = await case.prepare(RequestKind.ACCESS)
+    with pytest.raises(RequestRefused):
+        await case.requests.confirm(TENANT, request.id, by="idn_dpo", identity_checked=False)
+    async with case.h.persistence.transaction(TENANT):
+        assert await case.h.ledger.of_kinds(TENANT, ["subject.identity_checked"]) == []
+    await case.requests.confirm(TENANT, request.id, by="idn_dpo", identity_checked=True)
+    async with case.h.persistence.transaction(TENANT):
+        (entry,) = await case.h.ledger.of_kinds(TENANT, ["subject.identity_checked"])
+    assert entry.refs.actor == "idn_dpo" and entry.refs.subject_request_id == request.id
+    assert entry.outcome == "stated"
+
+
+async def test_an_export_made_again_is_the_document_the_ledger_records() -> None:
+    case = Case()
+    run = await case.run("cust-1")
+    request = await case.prepare(RequestKind.ACCESS)
+    done = await case.requests.confirm(TENANT, request.id, by="idn_dpo", identity_checked=True)
+    assert done.export is not None and done.generated_at is not None
+    again = await case.requests.export_again(TENANT, request.id, done.generated_at)
+    assert again == done.export
+    # Once what it reads changed, the same document cannot be made: it is refused.
+    erasure = await case.prepare(RequestKind.ERASURE)
+    await case.requests.confirm(TENANT, erasure.id, by="idn_dpo", identity_checked=True)
+    assert (await case.stored(run.id)).inputs == {"customer": ERASED}
+    with pytest.raises(RequestRefused, match="changed since"):
+        await case.requests.export_again(TENANT, request.id, done.generated_at)
+    with pytest.raises(RequestRefused, match="has no export"):
+        await case.requests.export_again(TENANT, erasure.id, done.generated_at)

@@ -2,12 +2,13 @@
 	Data-protection requests (ADR-0176, UC-11.2). A request is prepared from a kind and the
 	subject's identifier; what Taktus holds is shown before anything happens. Carrying it out is
 	the person's act: the page says back what will happen, asks for the statement that the
-	requester's identity was checked, and only then sends the confirmation. An export is offered
-	as a file to save; Taktus keeps no copy. The processing evidence is linked, generated and not
+	requester's identity was checked, and only then sends the confirmation. An export is fetched
+	once, right after the request was carried out, and offered as a file to save; only the page holds
+	it until the person leaves, and Taktus keeps no copy. The processing evidence is linked, generated and not
 	legally reviewed.
 -->
 <script lang="ts">
-	import { KINDS, exportFile, notConfirmable, sayBack, type RequestKind, type RequestLine, type SubjectRequest } from './subjects';
+	import { EXPORT_NOTE, KINDS, exportFile, notConfirmable, sayBack, type RequestKind, type RequestLine, type SubjectRequest } from './subjects';
 
 	let {
 		requests,
@@ -82,7 +83,7 @@
 				<button type="button" disabled={busy} onclick={() => onWithdraw(open.id)}>Withdraw</button>
 			{/if}
 			{#if file && href}
-				<p><a {href} download={file.name}>Save the export</a> — Taktus keeps no copy.</p>
+				<p><a {href} download={file.name}>Save the export</a> — {EXPORT_NOTE}</p>
 			{/if}
 		</article>
 	{/if}

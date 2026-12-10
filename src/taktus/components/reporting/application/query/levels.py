@@ -43,7 +43,12 @@ class LevelQueries:
         facts = await self._records.run(reader.tenant, run_id)
         if facts is None:
             return None
-        ref = RunRef(id=facts.id, tenant=facts.tenant, process_version=facts.process_version)
+        ref = RunRef(
+            id=facts.id,
+            tenant=facts.tenant,
+            process_version=facts.process_version,
+            starter=facts.read_by,
+        )
         if not visibility.may_see(reader, ref):
             return None
         return run_level(facts)
@@ -54,7 +59,12 @@ class LevelQueries:
         facts = await self._records.run(reader.tenant, run_id)
         if facts is None:
             return None
-        ref = RunRef(id=facts.id, tenant=facts.tenant, process_version=facts.process_version)
+        ref = RunRef(
+            id=facts.id,
+            tenant=facts.tenant,
+            process_version=facts.process_version,
+            starter=facts.read_by,
+        )
         if not visibility.may_see(reader, ref):
             return None
         return stage_view(facts)
@@ -79,14 +89,21 @@ class LevelQueries:
         seen = tuple(
             run
             for run in facts.runs
-            if visibility.may_see(reader, RunRef(id=run.id, tenant=run.tenant, process_version=ref))
+            if visibility.may_see(
+                reader,
+                RunRef(id=run.id, tenant=run.tenant, process_version=ref, starter=run.read_by),
+            )
         )
-        counted = visibility.may_count(
-            reader, CountedRuns(tenant=facts.tenant, process_version=ref)
+        counts = tuple(
+            c
+            for c in facts.counts
+            if visibility.may_count(
+                reader, CountedRuns(tenant=facts.tenant, process_version=ref, alone=c.alone)
+            )
         )
-        return process_level(
-            facts.model_copy(update={"runs": seen, "counts": facts.counts if counted else ()})
-        )
+        # `older` stays as it is: it is where the next page starts, handed out as an opaque
+        # cursor, and a page of runs the reader may not see is answered as an empty one.
+        return process_level(facts.model_copy(update={"runs": seen, "counts": counts}))
 
     async def overview(self, reader: Reader) -> OverviewLevel:
         """The overview of the reader's tenant. A process the reader may not see is absent, and
@@ -103,7 +120,13 @@ class LevelQueries:
             for r in facts.runs
             if visibility.may_see_process(reader, ProcessRef(id=r.process, tenant=r.tenant))
             and visibility.may_see(
-                reader, RunRef(id=r.id, tenant=r.tenant, process_version=r.process_version)
+                reader,
+                RunRef(
+                    id=r.id,
+                    tenant=r.tenant,
+                    process_version=r.process_version,
+                    starter=r.read_by,
+                ),
             )
         )
         counts = tuple(
@@ -111,7 +134,8 @@ class LevelQueries:
             for c in facts.counts
             if visibility.may_see_process(reader, ProcessRef(id=c.process, tenant=c.tenant))
             and visibility.may_count(
-                reader, CountedRuns(tenant=c.tenant, process_version=c.process_version)
+                reader,
+                CountedRuns(tenant=c.tenant, process_version=c.process_version, alone=c.alone),
             )
         )
         return overview_level(
@@ -131,7 +155,10 @@ class LevelQueries:
             if visibility.may_see(
                 reader,
                 RunRef(
-                    id=record.run_id, tenant=facts.tenant, process_version=record.process_version
+                    id=record.run_id,
+                    tenant=facts.tenant,
+                    process_version=record.process_version,
+                    starter=facts.read_by.get(record.run_id),
                 ),
             )
         )

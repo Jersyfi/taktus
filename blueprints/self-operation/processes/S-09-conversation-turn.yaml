@@ -12,7 +12,7 @@
 # process in `TAKTUS_CONVERSATION_PROCESS`.
 
 id: s09-conversation-turn
-version: "1"
+version: "2"
 name: S-09 Conversation turn
 autonomy:
   level: 3
@@ -23,7 +23,13 @@ autonomy:
   toward_next: >
     none planned: the person's yes stays the act, whatever the level (ADR-0325)
 author: the repository
-reason: a person builds in Taktus by conversation (UC-1.14, DEC-0239)
+reason: >
+  a person builds in Taktus by conversation (UC-1.14, DEC-0239); version 2: each turn is read by
+  the person who took it and by nobody else (ADR-0339)
+
+# Each run is a turn of one person's conversation: that person reads it, and nobody else, an
+# administrator and the owner neither; its failure waits for that person only (ADR-0339).
+visibility: starter
 
 inputs:
   conversation:

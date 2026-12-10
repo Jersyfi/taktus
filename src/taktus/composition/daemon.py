@@ -42,6 +42,7 @@ from taktus.adapters.driven.platform import HostPlatform
 from taktus.adapters.driven.postgres import (
     PostgresBackupLog,
     PostgresClaims,
+    PostgresCredentialIndex,
     PostgresLeadership,
     PostgresLedgerSignal,
     PostgresLedgerStore,
@@ -53,6 +54,7 @@ from taktus.adapters.driven.postgres import (
     PostgresQueue,
     PostgresRelay,
     PostgresRepository,
+    PostgresStarterMarks,
     PostgresTenantArchive,
     PostgresTenantStore,
     PostgresTraceStore,
@@ -233,9 +235,16 @@ from taktus.composition.findings import (
 from taktus.composition.gallery import Gallery
 from taktus.composition.guides import InstanceGuides, served_directory
 from taktus.composition.interfaces import broken_interfaces, interfaces_tick
+from taktus.composition.key_checks import PendingKeyChecks, sweep_tick
 from taktus.composition.knowledge import IndexedCitations
 from taktus.composition.ledger_signal import LedgerSignal, ledger_signal_tick
-from taktus.composition.levels import RepositoryLevelRecords, VersionStatements
+from taktus.composition.levels import (
+    RepositoryLevelRecords,
+    VersionStatements,
+    VersionVisibilities,
+    conversation_processes,
+    hold_conversations,
+)
 from taktus.composition.live import LiveHub, LiveOptions, Records, run_listener, state_of
 from taktus.composition.logging import configure, log_effective_configuration
 from taktus.composition.loopback import Loopback, Pools
@@ -536,6 +545,20 @@ class Wired:
         return self.exports
 
     @property
+    def key_checks(self) -> PendingKeyChecks:
+        """The account key asked for again before one act, and a document fetched once
+        (ADR-0342 §2)."""
+        return PendingKeyChecks(
+            PostgresRepository(self.persistence, PendingAct),
+            self.identities,
+            self.ledger,
+            self.work,
+            self.clock,
+            self.ids,
+            PostgresClaims(self.persistence),
+        )
+
+    @property
     def subject_requests(self) -> SubjectRequests:
         """Data-protection requests on the HTTP surface (ADR-0176)."""
         if self.subjects is None:
@@ -667,6 +690,7 @@ async def wire(
             codes=PostgresRepository(persistence, LinkCode),
             sessions=PostgresRepository(persistence, BrowserSession),
             rights=PostgresRepository(persistence, RoleRights),
+            credentials=PostgresCredentialIndex(persistence),
             work=persistence,
             ledger=ledger,
             clock=clock,
@@ -860,6 +884,11 @@ async def wire(
                         persistence,
                         PostgresRepository(persistence, ProcessVersion),
                         CorrectionRates(ledger, persistence),
+                    ),
+                    visibilities=VersionVisibilities(
+                        persistence,
+                        PostgresRepository(persistence, ProcessVersion),
+                        alone=conversation_processes(settings.conversation_process),
                     ),
                     guidance=CatalogGuidance(
                         skill_catalog, agent_catalog, shares=shares.shares, identities=identities
@@ -1819,6 +1848,14 @@ async def wire(
                         org_units=org_units,
                     ),
                 )
+            # Before this instance serves anything: every stored run of the conversation process
+            # it names is its starter's alone, whatever a migration knew (ADR-0339 §6).
+            await hold_conversations(
+                PostgresStarterMarks(persistence),
+                persistence,
+                await tenants.served(),
+                conversation_processes(settings.conversation_process),
+            )
             try:
                 yield wired
             finally:
@@ -2035,6 +2072,7 @@ def _start_roles(wired: Wired, stop: asyncio.Event) -> list[asyncio.Task[None]]:
         )
         # And it erases every line of a trace whose tenant's retention ended (ADR-0135).
         erase_traces = traces_tick(wired.traces, wired.tenants, wired.clock)
+        sweep_checks = sweep_tick(wired.key_checks, wired.tenants, wired.clock)
         # And it anchors every tenant's run chains in the tenant's chain, and makes the
         # ledger's months ahead (ADR-0164).
         anchor_chains = anchors_tick(
@@ -2092,6 +2130,10 @@ def _start_roles(wired: Wired, stop: asyncio.Event) -> list[asyncio.Task[None]]:
             if on_platform is not None:
                 await on_platform()
             await erase_traces()
+            # And it removes every indexed credential that expired or was replaced (ADR-0340).
+            await wired.identities.sweep_credentials()
+            # And every key check and download that ended (ADR-0342 §2).
+            await sweep_checks()
             await anchor_chains()
             await look_at_stages()
             await assess_corrections()

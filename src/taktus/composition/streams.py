@@ -22,6 +22,7 @@ from taktus.components.identity.application.service import IdentityDirectory
 from taktus.components.process.application.service.streams import DeclareStream, ValueStreams
 from taktus.components.process.domain.model import Process, ProcessVersion, ValueStream
 from taktus.components.reporting.domain.service import streams as views
+from taktus.components.run.application.query import starters
 from taktus.components.run.application.query.blocked_time import BlockedTime
 from taktus.components.run.domain.model import Run, RunState
 from taktus.ports.clock import Clock
@@ -93,6 +94,9 @@ class StreamReads:
             }
         runs = await self._finished(tenant, visible, days)
         blocks = await self._blocked.blocks(tenant)
+        async with self._work.transaction(tenant):
+            alone = await starters(self._runs, tenant, {b.run_id for b in blocks})
+        blocks = tuple(b for b in blocks if b.run_id not in alone)
         held: dict[str, dict[str, float]] = {}
         waits: dict[str, dict[str, float]] = {}
         for block in blocks:
@@ -136,7 +140,14 @@ class StreamReads:
                 if run.created_at < since:
                     return found
                 process = run.process_version.split("@", 1)[0]
-                if run.state is RunState.FINISHED and not run.rehearsal and process in visible:
+                # A run that is its starter's alone is counted for nobody (ADR-0339 §4): the
+                # figures of a stream are read by everyone who sees it.
+                if (
+                    run.state is RunState.FINISHED
+                    and not run.rehearsal
+                    and run.visibility != "starter"
+                    and process in visible
+                ):
                     found.setdefault(process, []).append(run)
             if len(page) < PAGE:
                 return found

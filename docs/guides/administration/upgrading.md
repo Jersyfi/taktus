@@ -8,6 +8,20 @@ tested for exactly that, from the release before it (section 4).
 **Upgrade one release at a time.** The promise covers one step: the previous release to the
 next. An upgrade that skips a release may need the instance to stop for longer.
 
+**This release interrupts the instance for a short while.** Its migration `0114` changes how
+keys, sessions and conversation turns are found, and the previous release cannot serve beside
+it. When the migration runs, every replica of the previous release leaves readiness. From then
+until the first replica of this release is ready, the instance answers nothing: the web app,
+the HTTP surface and the chat show no answer, and no run moves. Runs keep their place and
+continue afterwards (section 4). On the upgrade test (`make verify-upgrade`, one machine, a
+small database, the images already present) this took about 10 s (10.0 s and 10.1 s on two runs
+of `make verify-upgrade`). It grows with the time
+the new image takes to start, with the size of the database the migration reads — every
+tenant's keys, sessions, conversations and runs — and on a cluster with the time the new pods
+need to be scheduled and to pull the image. Plan it as a short maintenance window: tell the
+people who use the instance, pull or build the new image before you start, and take the backup
+of section 1 first. Nothing has to be done by hand when the window ends.
+
 ## 1. Before every upgrade: a backup
 
 A **backup** is a copy of the instance's data from which it can be brought back. Take one
@@ -125,6 +139,19 @@ docker compose -f deploy/docker/compose.yml exec taktus taktusctl run --process 
 
 `<bundle>` is the path of the process's bundle inside the instance.
 
+**A shipped process with a new version.** An upgrade registers no process bundle by itself
+(ADR-0263). Where the instance runs a conversation with Taktus
+(`TAKTUS_CONVERSATION_PROCESS`), hand it the shipped conversation bundle S-09 again after the
+upgrade, so that version 2 is registered: propose it as a new version of
+`s09-conversation-turn` (`POST /processes/s09-conversation-turn/proposals` with the bundle
+`blueprints/self-operation/processes/S-09-conversation-turn.yaml`) and commission the proposal
+(`POST /processes/s09-conversation-turn/proposals/<proposal>/commission`). Do not `submit` it:
+that would also start a turn that belongs to no conversation. Version 2 says that each turn is
+read by the person who took it and by nobody else (ADR-0339). The instance holds every turn so
+from its first start on this release, also before this step: before it serves, it marks every
+stored run of the conversation process it names, whatever the migration knew of that setting.
+The step makes the bundle say what the instance does.
+
 Each release carries the test of exactly this: `deploy/docker/upgrade.sh` starts the previous
 release, leaves a run finished, one waiting for a person, one in a long wait, one halted at its
 money limit and one escalated, upgrades to the new release, and continues each of them to its end.
@@ -150,6 +177,13 @@ make up
 **On a cluster**, `.tools/bin/helm rollback taktus --namespace taktus` brings the previous
 release's objects back, but not its database's schema. Restore the database from the backup
 first, as `deploy/k8s/README.md`, section 11, *The restore, by hand*, describes.
+
+**A change of data that is not undone.** Migration `0115` replaces, in every data-protection
+request of kind *erasure* that was carried out, the subject's identifier by its digest
+(`sha256:` and 64 hexadecimal digits). A person who asked to be erased is then named nowhere in
+Taktus (ADR-0342). Neither the downgrade nor a later release brings the identifiers back. Only
+the backup of section 1 still holds them. Restoring that backup brings them back until the
+upgrade runs again; keep the backup as long as your retention rules allow, and no longer.
 
 ## 6. What a version number promises, and what is going away
 

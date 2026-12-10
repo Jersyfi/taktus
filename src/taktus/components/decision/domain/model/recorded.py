@@ -18,6 +18,9 @@ APPLIED = "decision.applied"
 
 INTERPRETED = "interpreted"
 """The outcome of `decision.answered` when an option could be read from the answer."""
+UNREAD = "unread"
+"""The outcome of `decision.answered` when no single option could be read from the answer: the
+request stays open, its words kept as a note (UC-7.4)."""
 
 RECORDED_KINDS: frozenset[str] = frozenset({RAISED, ANSWERED, REREAD, CONFIRMED, APPLIED})
 
@@ -29,6 +32,9 @@ def status_after(kind: str, outcome: str | None) -> DecisionStatus | None:
         # Raised, or the reading of its answer rejected: it is open again.
         return DecisionStatus.OPEN
     if kind == ANSWERED:
+        if outcome == UNREAD:
+            # Words no option was read from took no effect: it stays open (UC-7.4).
+            return DecisionStatus.OPEN
         return DecisionStatus.INTERPRETED if outcome == INTERPRETED else DecisionStatus.ANSWERED
     if kind == CONFIRMED:
         return DecisionStatus.CONFIRMED

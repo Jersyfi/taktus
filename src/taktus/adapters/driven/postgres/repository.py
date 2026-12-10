@@ -7,9 +7,22 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from taktus.adapters.driven.postgres._mapping import MAPPERS, Mapper, QueriedMapper
+from taktus.adapters.driven.postgres._mapping import (
+    MAPPERS,
+    Mapper,
+    QueriedMapper,
+    RemovingMapper,
+)
 from taktus.adapters.driven.postgres.persistence import PostgresPersistence
-from taktus.ports.persistence import Mark, NotQueryable, Stored, Tenant, Where, WrongTenant
+from taktus.ports.persistence import (
+    Mark,
+    NotQueryable,
+    NotRemovable,
+    Stored,
+    Tenant,
+    Where,
+    WrongTenant,
+)
 
 THREADED = 50
 """From how many documents on the aggregates are validated in a thread rather than on the loop."""
@@ -49,6 +62,12 @@ class PostgresRepository[T: Stored]:
     async def list(self, tenant: Tenant) -> Sequence[T]:
         connection = self._persistence.connection(tenant)
         return await self._validated(await self._mapper.list(connection, tenant))
+
+    async def remove(self, tenant: Tenant, id: str) -> None:
+        """`Removable`: answered where the mapper removes, and refused where it keeps."""
+        if not isinstance(self._mapper, RemovingMapper):
+            raise NotRemovable(self._kind.__name__)
+        await self._mapper.remove(self._persistence.connection(tenant), tenant, id)
 
     async def newest(
         self,

@@ -8,7 +8,9 @@ UC-10.3, UC-13.3).
 - `POST /plans/{draft}/answers` — one answer of the guided mode; `PATCH /plans/{draft}` — the
   expert mode's fields at once. Each is a new version of the draft.
 - `POST /plans/{draft}/commission` — the current version commissioned by the reader; refused,
-  naming what is missing or which step cannot be estimated.
+  naming what is missing or which step cannot be estimated. A draft that carries an
+  administrative act needs the act's own right and the reader's account key entered again for
+  this one commissioning (`checks.py`, ADR-0342).
 - `GET /plans/templates` — the process versions a guided answer may choose from.
 - `GET /coach`, `PUT /coach`, `POST /coach/hints/{hint}/dismiss|accept` — the reader's own coach:
   their hints, their settings, their own share. Nobody reads another person's.
@@ -24,8 +26,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from taktus.adapters.driving.rest.checks import CheckRefused, asked
+from taktus.adapters.driving.rest.checks import refused as key_refused
+from taktus.adapters.driving.rest.guards import hidden_process, sees_process
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.command.application.service import (
@@ -34,6 +39,7 @@ from taktus.components.command.application.service import (
     Unestimable,
 )
 from taktus.components.command.application.service.coach import CoachError
+from taktus.components.command.domain.model import AdministrationPart, PlanDraft
 from taktus.components.command.domain.service.guided import Mode
 from taktus.components.run.domain.model import DemandToAccept
 from taktus.ports.identity import Resolution
@@ -86,6 +92,40 @@ class AcceptBody(BaseModel):
     process_version: str = Field(min_length=1)
 
 
+class PlanKeyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    check: str | None = Field(
+        default=None,
+        min_length=1,
+        description="For a draft that carries an administrative act: the key check the first "
+        "call answered with `428`; with `key`.",
+    )
+    key: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Your account key, entered again for this one commissioning. Compared and "
+        "forgotten.",
+    )
+
+
+COMMISSION_PLAN = "proposal.commission-plan"
+
+
+def readback(draft: PlanDraft, part: AdministrationPart) -> str:
+    """The one sentence that reads the commissioning back."""
+    given = ", ".join(f"{k} {v}" for k, v in sorted(part.arguments.items()))
+    if part.act == "instance.update":
+        return (
+            f"Commission plan draft {draft.id}, version {draft.version}: prepare the update of "
+            f"Taktus ({given}). Nothing is applied; a person carries its steps out."
+        )
+    return (
+        f"Commission plan draft {draft.id}, version {draft.version}: carry out {part.act} "
+        f"({given}) at once, with you as its actor."
+    )
+
+
 def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     routes = APIRouter(tags=["planning"])
     common: dict[int | str, dict[str, Any]] = {
@@ -127,15 +167,18 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     @routes.get(
         "/plans/templates",
         summary="What a guided answer may choose",
-        description="The tenant's process versions, by name, with the level each runs at and "
-        "its steps (ADR-0238 §2).",
+        description="The tenant's process versions you may see, by name, with the level each "
+        "runs at and its steps (ADR-0238 §2, UC-6.4).",
         responses={200: {"description": "The templates."}, **common},
     )
     async def templates(authorization: str | None = Header(default=None)) -> JSONResponse:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
-        return JSONResponse({"templates": await services.planning.templates(who.tenant)})
+        listed = await services.planning.templates(who.tenant)
+        # A version of a process the reader may not see is absent, as from every list (UC-6.4).
+        seen = [t for t in listed if sees_process(who, str(t["ref"]).rsplit("@", 1)[0])]
+        return JSONResponse({"templates": seen})
 
     @routes.post(
         "/plans",
@@ -236,15 +279,20 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         "that describes a process hands its goal to the describe process, and the answer names "
         "that run (ADR-0290). A draft that carries an administrative act carries it out by the "
         "same act, with your identity as its actor, and is refused with 403 when your roles do "
-        "not hold the right the act needs by hand (ADR-0296).",
+        "not hold the right the act needs by hand (ADR-0296). Its first call answers `428` with "
+        "a key check that reads the commissioning back; call again with `check` and your "
+        "account `key`, within five minutes, and it is commissioned. A wrong key is refused "
+        "with `403` and nothing is done (ADR-0342).",
         responses={
             200: {"description": "The commissioned plan."},
             403: {"description": "Your roles do not hold the act's right.", **PROBLEM},
+            428: {"description": "Your account key is asked again for this act.", **PROBLEM},
             **refused,
         },
     )
     async def commission(
         draft_id: str,
+        body: PlanKeyBody | None = None,
         authorization: str | None = Header(default=None),
         accept_demand: Annotated[
             bool,
@@ -258,9 +306,45 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        given = body or PlanKeyBody()
+        try:
+            described = (await services.planning.get(who.tenant, who.identity, draft_id)).describes
+        except PlanningError as error:
+            return refusal(error)
+        if described is not None and (hidden := hidden_process(who, described)):
+            # A draft may name any process, as one that does not exist yet (ADR-0290): opening
+            # and setting it answer alike for every name. Commissioning one that names a
+            # process the reader may not see is refused as for a process that does not exist,
+            # and nothing is proposed, run or created for it (UC-6.4 §2, NTC-0304).
+            return hidden
+        try:
+            part = await services.planning.carried_act(who.tenant, who.identity, draft_id)
+        except PlanningError as error:
+            if getattr(error, "reason", None) == "right":
+                return problem(403, str(error))
+            return refusal(error)
+        rechecked = False
+        if part is not None:
+            draft = await services.planning.get(who.tenant, who.identity, draft_id)
+            arguments = {"draft": draft.id, "version": draft.version, "act": part.act}
+            arguments["arguments"] = dict(part.arguments)
+            checks = services.key_checks
+            if given.check is None or given.key is None:
+                return asked(
+                    await checks.ask(who, COMMISSION_PLAN, arguments, readback(draft, part))
+                )
+            try:
+                await checks.settle(who, given.check, given.key, COMMISSION_PLAN, arguments)
+            except CheckRefused as error:
+                return key_refused(error)
+            rechecked = True
         try:
             plan, run = await services.planning.commission_and_start(
-                who.tenant, who.identity, draft_id, accept_demand=accept_demand
+                who.tenant,
+                who.identity,
+                draft_id,
+                accept_demand=accept_demand,
+                rechecked=rechecked,
             )
             draft = await services.planning.get(who.tenant, who.identity, draft_id)
         except DemandToAccept as error:

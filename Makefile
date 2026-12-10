@@ -45,7 +45,7 @@ PARALLEL ?= -n auto --maxprocesses=8
 # through others, a module the change touches (`tools/lanes.py --tests`, #394, ADR-0096 §3).
 # Without it, every test runs. `make verify` passes BASE; CI's lane `test` passes it on a pull
 # request and not on a push to `main`.
-GATES := architecture conformance governance exactness rehearsal
+GATES := architecture conformance governance exactness rehearsal web
 # The tests that a file `make generate` writes is the one committed; `make check` runs them always.
 GENERATED_FRESH := tests/adapters/rest/test_openapi.py \
 	tests/composition/test_shipped.py::test_the_list_of_what_the_release_ships_is_what_make_generate_writes \
@@ -163,6 +163,18 @@ gate-vision: need-uv ## The vision layer holds together — the fourteen princip
 .PHONY: gate-web
 gate-web: ## The web app under web/: packages from the lock file, types, tests, build; skips without Node and says so, unless TAKTUS_REQUIRE_NODE is set
 	@tools/web.sh
+
+# The smoke crawl of the web app (row 0.11 of stage 0, ADR-0341, NTC-0303): the image built from
+# this checkout and started under the compose project `taktus-smoke` on port 18491, seeded with
+# an administrator, a viewer, one gallery process and one run; then every route of the app as
+# both, at 1440 and 390 pixels, with the content security policy reporting. It fails on a 5xx,
+# an uncaught script error, a report of the policy or a blank page, and clicks the account
+# menu's pointer acts. Needs Docker and the Chromium `make browser` installs; the containers
+# stop at the end and their volumes stay. The numbers go to build/web-smoke/report.json.
+.PHONY: web-smoke
+web-smoke: env need-docker ## The smoke crawl: every route of the web app as two identities at two widths, against an instance built from this checkout (about 12 min)
+	@rm -f build/web-smoke/report.json
+	$(UV) run tools/gate.py web-smoke tests/web/smoke -p no:randomly
 
 .PHONY: gate-usecases
 gate-usecases: env ## Every use case has a state, a verification condition and a principle; built names tests, verified ones are green; no ADR moved under one unchecked; no requirement changed where it is implemented

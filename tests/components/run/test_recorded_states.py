@@ -118,7 +118,7 @@ def test_every_step_state_a_kind_leads_to_is_one_the_state_machine_reaches() -> 
     [
         ("decision.raised", "legal", DecisionStatus.OPEN),
         ("decision.answered", "interpreted", DecisionStatus.INTERPRETED),
-        ("decision.answered", "unread", DecisionStatus.ANSWERED),
+        ("decision.answered", "unread", DecisionStatus.OPEN),
         ("decision.reread", "rejected", DecisionStatus.OPEN),
         ("decision.confirmed", "option_a", DecisionStatus.CONFIRMED),
         ("decision.applied", "option_a", DecisionStatus.APPLIED),

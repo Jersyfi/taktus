@@ -20,10 +20,15 @@ from fastapi import APIRouter, Header
 from fastapi.responses import Response
 
 from taktus.adapters.driving.rest.autonomy import autonomy_processes
-from taktus.adapters.driving.rest.operation import newest_daily, summary
+from taktus.adapters.driving.rest.operation import (
+    is_open,
+    newest_daily,
+    summary,
+    visible_incidents,
+    visible_signals,
+)
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
-from taktus.components.governance.domain.model import IncidentState
 from taktus.components.reporting.domain.model import (
     CountedRuns,
     ProcessRef,
@@ -35,6 +40,7 @@ from taktus.components.reporting.domain.model import (
 )
 from taktus.components.reporting.domain.service import visibility
 from taktus.components.reporting.domain.service.today import Waiting, WaitKind, one_line, waits
+from taktus.components.run.application.query import starters
 from taktus.components.run.domain.model import RunState
 from taktus.ports.identity import Resolution
 
@@ -98,16 +104,8 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
     addressed = await services.decision_queries.addressed_to(tenant, reader.identity)
     owner = await services.owner_reports.may_read(tenant, reader.identity)
     reports: Sequence[Report] = await services.owner_reports.reports(tenant) if owner else ()
-    incidents = [
-        i
-        for i in await services.operation.incidents(tenant)
-        if visibility.may_see_process(reader, ProcessRef(id=i.process_id, tenant=i.tenant))
-    ]
-    judged = [
-        j
-        for c, j in await services.operation.signals(tenant)
-        if visibility.may_see_process(reader, ProcessRef(id=c.process, tenant=c.tenant))
-    ]
+    incidents = await visible_incidents(services, reader)
+    judged = [j for _, j in await visible_signals(services, reader, owner)]
     alerted = await services.operation.alerts(tenant) if owner else None
     operation = summary(
         tenant,
@@ -167,11 +165,13 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
     return {
         "overview": overview.document(),
         "counts": {
-            "waiting_for_you": len(addressed) + len(needs) + len(asked) + len(in_effect),
+            # The length of the list `waits` is the head of: every kind it lists, the
+            # failures included (UC-13.7 §2).
+            "waiting_for_you": len(found),
             "running_now": running_now,
             "waiting_on_a_person": counted.get(str(RunState.WAITING_HUMAN), 0),
             "failed_last_24h": len(failures),
-            "open_incidents": sum(1 for i in incidents if i.state is IncidentState.OPEN),
+            "open_incidents": sum(1 for i in incidents if is_open(i)),
             "open_alerts": None if alerted is None else len(in_effect),
         },
         "waits": [w.document() for w in waits(found)],
@@ -194,14 +194,19 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
 async def _counted(services: RestServices, reader: Reader) -> dict[str, int]:
     """The runs the reader may count, by state: one count where the runs are stored."""
     async with services.work.transaction(reader.tenant):
-        counted = await services.runs.count(reader.tenant, ("process_version", "state"))
+        counted = await services.runs.count(
+            reader.tenant, ("process_version", "state", "visibility")
+        )
     by_state: dict[str, int] = {}
-    for (version, state), n in counted.items():
+    for (version, state, seen_by), n in counted.items():
         process = str(version).rpartition("@")[0]
         if not visibility.may_see_process(
             reader, ProcessRef(id=process, tenant=reader.tenant)
         ) or not visibility.may_count(
-            reader, CountedRuns(tenant=reader.tenant, process_version=str(version))
+            reader,
+            CountedRuns(
+                tenant=reader.tenant, process_version=str(version), alone=seen_by == "starter"
+            ),
         ):
             continue
         by_state[str(state)] = by_state.get(str(state), 0) + n
@@ -214,12 +219,17 @@ async def _failures(services: RestServices, reader: Reader) -> list[Waiting]:
     since = services.clock.now() - FAILED_WITHIN
     async with services.work.transaction(reader.tenant):
         entries = await services.ledger.of_kinds(reader.tenant, {FAILED}, since=since)
+        alone = await starters(
+            services.runs, reader.tenant, (e.refs.run_id for e in entries if e.refs.run_id)
+        )
     newest: dict[str, Waiting] = {}
     for entry in entries:
         run_id, version = entry.refs.run_id, entry.refs.process_version
         if run_id is None or version is None or entry.rehearsal:
             continue
-        ref = RunRef(id=run_id, tenant=reader.tenant, process_version=version)
+        ref = RunRef(
+            id=run_id, tenant=reader.tenant, process_version=version, starter=alone.get(run_id)
+        )
         if not visibility.may_see(reader, ref):
             continue
         newest[run_id] = Waiting(

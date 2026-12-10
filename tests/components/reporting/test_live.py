@@ -30,8 +30,8 @@ from taktus.shared.v1 import Consumption, LedgerEntry, Method
 
 AT = datetime(2026, 10, 10, 12, 0, tzinfo=UTC)
 ADA = Reader(tenant="acme", identity="idn_ada", roles=("finance.lead",))
-MINE = RunRef(id="run_1", tenant="acme", process_version="invoices@1")
-THEIRS = RunRef(id="run_9", tenant="beta", process_version="invoices@1")
+MINE = RunRef(id="run_1", tenant="acme", process_version="invoices@1", starter=None)
+THEIRS = RunRef(id="run_9", tenant="beta", process_version="invoices@1", starter=None)
 
 
 def entry(seq: int, kind: str, run: str = "run_1", **fields: object) -> LedgerEntry:

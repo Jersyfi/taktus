@@ -538,12 +538,20 @@ class PendingAct(Value):
     conversation and thread, so that the next `yes` there confirms it; never deleted, only
     moved to `done` or `dropped`. A take-over that was asked is kept once more under its own
     identifier, so that its state is shown and its result handed back from any thread of the
-    conversation."""
+    conversation.
+
+    Two kinds wait in the web app instead, each under an identifier of its own (ADR-0342): a
+    `key_check`, one act that runs only once the person entered their account key again, bound
+    to the act's operation and the digest of its arguments; and a `download`, one document a
+    person may fetch once, named by its digest and never stored."""
 
     id: str = Field(min_length=1)
-    """`<address>:<thread>`: one act waits per thread. For a take-over asked: its identifier."""
+    """`<address>:<thread>`: one act waits per thread. For a take-over asked: its identifier.
+    For a key check and a download: its own identifier."""
     tenant: str = Field(min_length=1)
-    kind: str = Field(pattern=r"^(commission|rollback|take_over|hand_back|start|steer)$")
+    kind: str = Field(
+        pattern=r"^(commission|rollback|take_over|hand_back|start|steer|key_check|download)$"
+    )
     process: str | None = Field(default=None, min_length=1)
     """For a commissioning, a rollback or a start (ADR-0159 §3): the process."""
     proposal: str | None = None
@@ -562,6 +570,14 @@ class PendingAct(Value):
     """Who asked; only the same person confirms it."""
     state: str = Field(default="awaiting", pattern=r"^(awaiting|done|dropped)$")
     asked_at: datetime
+    operation: str | None = Field(default=None, min_length=1)
+    """For a key check and a download: the operation it settles, as `subject.carry-out`."""
+    target: str | None = Field(default=None, min_length=1)
+    """For a download: what the document is of, as a data-protection request's identifier."""
+    digest: str | None = Field(default=None, min_length=1)
+    """For a key check: the digest of the act's arguments. For a download: the document's."""
+    attempts: int = Field(default=0, ge=0)
+    """For a key check: the wrong keys entered for it."""
 
     @model_validator(mode="after")
     def _named(self) -> PendingAct:
@@ -573,4 +589,8 @@ class PendingAct(Value):
             raise ValueError("a start names its process")
         if self.kind == "hand_back" and not self.takeover:
             raise ValueError("a hand-back names its take-over")
+        if self.kind in ("key_check", "download") and (not self.operation or not self.digest):
+            raise ValueError(f"a {self.kind} names its operation and a digest")
+        if self.kind == "download" and not self.target:
+            raise ValueError("a download names what it is of")
         return self

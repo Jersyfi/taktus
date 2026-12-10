@@ -6,6 +6,15 @@ identity, on exactly the holdings that person was shown: an erasure erases them,
 portability export is generated and handed back, and a rectification is recorded as done by
 the person at the source. `withdraw` ends a prepared request. Every one of them is a ledger
 entry naming the request and who acted, never the subject (ADR-0006).
+
+Carrying a request out records the carrier's statement that they checked who asked as an entry
+of its own (`subject.identity_checked`), beside the entry of what was done. An erasure carried
+out keeps the subject only as its digest (`subject_digest`): the request no longer shows
+the identifier of a person who asked to be erased. Whoever already suspects an identifier can
+confirm it by computing its digest; the digest hides who asked only from a reader who does not
+(ADR-0342 §3). An export is handed to the
+caller and stored nowhere; `export_again` makes the same document again, from the same holdings
+and the same moment, and hands it out only where its digest is the one recorded (ADR-0176 §5).
 """
 
 from __future__ import annotations
@@ -14,6 +23,7 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from taktus.components.governance.domain.model.subjects import (
@@ -21,10 +31,12 @@ from taktus.components.governance.domain.model.subjects import (
     Outcome,
     RequestKind,
     RequestRefused,
+    RequestState,
     SubjectRequest,
     carried_out,
     confirmable,
     signature,
+    subject_digest,
     withdrawn,
 )
 from taktus.components.governance.ports.subjects import SubjectHoldings
@@ -38,7 +50,8 @@ ERASED = "subject.erased"
 EXPORTED = "subject.exported"
 RECTIFIED = "subject.rectified"
 WITHDRAWN = "subject.request_withdrawn"
-KINDS = frozenset({PREPARED, ERASED, EXPORTED, RECTIFIED, WITHDRAWN})
+IDENTITY_CHECKED = "subject.identity_checked"
+KINDS = frozenset({PREPARED, ERASED, EXPORTED, RECTIFIED, WITHDRAWN, IDENTITY_CHECKED})
 """The tenant-chain entries of a request; `run.content_erased` is on each erased run's chain."""
 
 
@@ -52,10 +65,11 @@ class PrepareRequest:
 @dataclass(frozen=True)
 class Confirmed:
     """A request carried out; `export` is the document of an access or portability request,
-    handed to the caller and stored nowhere."""
+    handed to the caller and stored nowhere, generated at `generated_at`."""
 
     request: SubjectRequest
     export: bytes | None = None
+    generated_at: datetime | None = None
 
 
 def canonical(document: Mapping[str, Any]) -> bytes:
@@ -122,6 +136,7 @@ class SubjectRequests:
                 "what it acts on"
             )
         export: bytes | None = None
+        generated_at: datetime | None = None
         if request.kind is RequestKind.ERASURE:
             erased = await self._holdings.erase(tenant, request.id, request.holdings)
             outcome = Outcome(erased=erased)
@@ -129,28 +144,53 @@ class SubjectRequests:
             said = "verified" if erased.ledger_intact and erased.provenance_intact else "unverified"
             digest = None
         elif request.kind in (RequestKind.ACCESS, RequestKind.PORTABILITY):
-            document = await self._holdings.export(
-                tenant, request.holdings, processing=request.kind is RequestKind.ACCESS
-            )
-            export = canonical(
-                {
-                    "request": request.id,
-                    "kind": request.kind.value,
-                    "subject": request.subject,
-                    "generated_at": self._clock.now().isoformat(),
-                    **document,
-                }
-            )
+            generated_at = self._clock.now()
+            export = await self._exported(tenant, request, generated_at)
             digest = "sha256:" + hashlib.sha256(export).hexdigest()
             outcome = Outcome(exported=Exported(digest=digest, size_bytes=len(export)))
             kind, said = EXPORTED, request.kind.value
         else:
             outcome, kind, said, digest = Outcome(), RECTIFIED, "confirmed", None
         done = carried_out(request, by=by, at=self._clock.now(), outcome=outcome)
+        if request.kind is RequestKind.ERASURE:
+            done = done.model_copy(update={"subject": subject_digest(request.subject)})
         async with self._work.transaction(tenant):
             await self._requests.put(tenant, done)
+            await self._record(tenant, IDENTITY_CHECKED, done, by, outcome="stated")
             await self._record(tenant, kind, done, by, outcome=said, digest=digest)
-        return Confirmed(request=done, export=export)
+        return Confirmed(request=done, export=export, generated_at=generated_at)
+
+    async def export_again(self, tenant: Tenant, request_id: str, generated_at: datetime) -> bytes:
+        """The export of a carried-out access or portability request, made again as it was
+        made at `generated_at`; refused where what it reads changed since, so that nobody is
+        handed another document than the one the ledger records."""
+        request = await self._known(tenant, request_id)
+        exported = None if request.outcome is None else request.outcome.exported
+        if request.state is not RequestState.CARRIED_OUT or exported is None:
+            raise RequestRefused(f"request {request.id} has no export")
+        export = await self._exported(tenant, request, generated_at)
+        if "sha256:" + hashlib.sha256(export).hexdigest() != exported.digest:
+            raise RequestRefused(
+                f"what Taktus holds of the subject changed since request {request.id} was "
+                "carried out; prepare a new request"
+            )
+        return export
+
+    async def _exported(
+        self, tenant: Tenant, request: SubjectRequest, generated_at: datetime
+    ) -> bytes:
+        document = await self._holdings.export(
+            tenant, request.holdings, processing=request.kind is RequestKind.ACCESS
+        )
+        return canonical(
+            {
+                "request": request.id,
+                "kind": request.kind.value,
+                "subject": request.subject,
+                "generated_at": generated_at.isoformat(),
+                **document,
+            }
+        )
 
     async def withdraw(self, tenant: Tenant, request_id: str, *, by: str) -> SubjectRequest:
         request = withdrawn(await self._known(tenant, request_id), by=by, at=self._clock.now())

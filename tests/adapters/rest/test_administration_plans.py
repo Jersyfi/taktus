@@ -1,6 +1,8 @@
 """An administrative act asked in dialogue, carried out as a plan; an update of Taktus prepared
 in dialogue and commissioned by a person; the instance's health and the backup's listing
-(ADR-0295, ADR-0296; UC-10.2)."""
+(ADR-0295, ADR-0296; UC-10.2). A plan is the acts it carries: commissioning one that carries an
+administrative act needs the act's right and the person's account key entered again for that
+one commissioning (ADR-0342)."""
 
 from __future__ import annotations
 
@@ -28,6 +30,21 @@ COMPLETE = {
 async def entries(given: Services) -> list[tuple[str, str | None]]:
     async with given.persistence.transaction(TENANT):
         return [(e.kind, e.refs.actor) for e in await given.ledger.entries(TENANT)]
+
+
+async def commissioned_with_key(
+    http: httpx.AsyncClient, base: str, draft: str, key: str, *, entered: str | None = None
+) -> httpx.Response:
+    """The two calls of commissioning a plan that carries an administrative act: the check
+    asked, then settled with the key entered again (`entered`, the caller's own unless given)."""
+    path = f"{base}/plans/{draft}/commission"
+    asked = await http.post(path, headers=bearer(key))
+    assert asked.status_code == 428, asked.text
+    check = asked.json()["check"]
+    assert check["operation"] == "proposal.commission-plan"
+    return await http.post(
+        path, json={"check": check["id"], "key": entered or key}, headers=bearer(key)
+    )
 
 
 async def test_an_administrative_act_asked_in_dialogue_is_carried_out_as_a_plan_with_the_same_right(
@@ -73,18 +90,64 @@ async def test_an_administrative_act_asked_in_dialogue_is_carried_out_as_a_plan_
     assert (await given.identities.identity(TENANT, "idn_new")).roles == ("clerk",)  # type: ignore[union-attr]
     assert not [k for k, _ in await entries(given) if k == "plan.commissioned"], "nothing written"
 
-    commissioned = await http.post(
-        f"{base}/plans/{await drafted(key)}/commission", headers=bearer(key)
-    )
+    commissioned = await commissioned_with_key(http, base, await drafted(key), key)
     assert commissioned.status_code == 200, commissioned.text
     assert (await given.identities.identity(TENANT, "idn_new")).roles == ("lead",)  # type: ignore[union-attr]
     recorded = await entries(given)
-    tail = [e for e in recorded if e[0] != "plan.revised"][-3:]
+    tail = [e for e in recorded if e[0] not in ("plan.revised", "key.rechecked")][-3:]
     assert tail == [
         ("plan.commissioned", "idn_admin"),
         ("administration.carried_out", "idn_admin"),
         ("identity.roles_set", "idn_admin"),
     ], "the plan, the act with its target, and the act's own entry, each naming who did it"
+
+
+async def test_a_plan_carrying_an_act_asks_the_key_again_and_a_wrong_key_does_nothing(
+    client: Client,
+) -> None:
+    """Stage 0, row 0.4 (R10-1): the session alone no longer commissions a role change."""
+    http, given, base = client
+    key = await admin(given)
+    plain = await given.linked()
+    await given.identities.add(TENANT, "idn_new", (TENANT,), roles=("clerk",))
+    opened = await http.post(
+        f"{base}/plans",
+        json={
+            "said": "make idn_new an owner",
+            "act": "identity.roles",
+            "arguments": {"identity": "idn_new", "roles": "owner"},
+        },
+        headers=bearer(key),
+    )
+    draft = opened.json()["draft"]["id"]
+    await http.patch(f"{base}/plans/{draft}", json={"fields": COMPLETE}, headers=bearer(key))
+    path = f"{base}/plans/{draft}/commission"
+
+    asked = await http.post(path, headers=bearer(key))
+    assert asked.status_code == 428
+    check = asked.json()["check"]
+    assert check["readback"].startswith(f"Commission plan draft {draft}")
+    assert "identity.roles" in check["readback"] and "owner" in check["readback"]
+    for wrong in ("tk_not-a-key", plain):
+        refused = await http.post(
+            path, json={"check": check["id"], "key": wrong}, headers=bearer(key)
+        )
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["detail"] == "This key is not yours. Nothing was done."
+    assert (await given.identities.identity(TENANT, "idn_new")).roles == ("clerk",)  # type: ignore[union-attr]
+    assert not [k for k, _ in await entries(given) if k == "plan.commissioned"], "nothing written"
+
+    # A check is bound to the draft as it was: changed since, it settles nothing.
+    await http.patch(
+        f"{base}/plans/{draft}", json={"fields": {"autonomy_level": 2}}, headers=bearer(key)
+    )
+    stale = await http.post(path, json={"check": check["id"], "key": key}, headers=bearer(key))
+    assert stale.status_code == 409 and stale.json()["reason"] == "unknown"
+    assert (await given.identities.identity(TENANT, "idn_new")).roles == ("clerk",)  # type: ignore[union-attr]
+
+    done = await commissioned_with_key(http, base, draft, key)
+    assert done.status_code == 200, done.text
+    assert (await given.identities.identity(TENANT, "idn_new")).roles == ("owner",)  # type: ignore[union-attr]
 
 
 async def test_an_act_that_stays_by_hand_is_not_drafted_and_says_why(client: Client) -> None:
@@ -129,7 +192,7 @@ async def test_an_update_prepared_in_dialogue_is_commissioned_by_a_person_and_ap
     assert unfinished.status_code == 400, "not applied until a person completed and commissioned"
     assert await entries(given) == before
     await http.patch(f"{base}/plans/{draft['id']}", json={"fields": COMPLETE}, headers=bearer(key))
-    commissioned = await http.post(f"{base}/plans/{draft['id']}/commission", headers=bearer(key))
+    commissioned = await commissioned_with_key(http, base, draft["id"], key)
     assert commissioned.status_code == 200, commissioned.text
     kinds = [k for k, _ in await entries(given)]
     assert kinds[-2:] == ["plan.commissioned", "instance.update_commissioned"]

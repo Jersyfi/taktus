@@ -43,6 +43,8 @@ from taktus.adapters.driving.rest.agent_surface import BUILD_RIGHTS, BY_NAME
 from taktus.components.command.application.service import CommissionPlanHandler
 from taktus.components.command.application.service.conversations import Conversations
 from taktus.components.command.domain.model.conversation import ACTS, ActState, Conversation
+from taktus.components.decision.domain.model import Request
+from taktus.components.ledger.domain.model import exported
 from taktus.components.process.application.service.proposals import Proposals
 from taktus.components.process.application.service.register_version import (
     RegisterProcessVersion,
@@ -50,12 +52,18 @@ from taktus.components.process.application.service.register_version import (
     parse_bundle,
 )
 from taktus.components.process.domain.model import Process, ProcessVersion, Proposal
-from taktus.components.reporting.domain.model import OwnerChannel
+from taktus.components.reporting.application.query import LevelQueries
+from taktus.components.reporting.domain.model import OwnerChannel, Reader
 from taktus.components.run.application.service import ResumeRun, RunEngine
 from taktus.components.run.domain.model import Run, RunState
 from taktus.composition.agent_surface import AgentSurface
 from taktus.composition.building import BuildActs
 from taktus.composition.conversation import ConversationActs, ConversationInChat
+from taktus.composition.levels import (
+    RepositoryLevelRecords,
+    VersionVisibilities,
+    conversation_processes,
+)
 from taktus.composition.owner_channel import OwnerAnswers
 from taktus.composition.workspace import workspace_of
 from taktus.ports.connector import Intake, IntakeIntent, IntakeReplyTo, Sender, SenderKind
@@ -98,7 +106,9 @@ def answer(say: str, act: dict[str, Any] | None = None) -> str:
 
 
 class World:
-    def __init__(self) -> None:
+    def __init__(self, *, alone: tuple[str, ...] = ()) -> None:
+        """`alone`: the processes the composition holds every run of to its starter alone,
+        whatever their version declares — the daemon names the conversation process."""
         self.clock = FakeClock()
         self.ids = FakeIdentifiers()
         self.persistence = MemoryPersistence()
@@ -127,6 +137,7 @@ class World:
             telemetry=NoTelemetry(),
             connectors=StaticConnectorPool([("connector.loopback", loopback)]),
             queue=self.queue,
+            visibilities=VersionVisibilities(self.persistence, self.versions, alone=alone),
         )
         commission = CommissionPlanHandler(
             MemoryRepository(self.persistence, Command),
@@ -199,11 +210,13 @@ class World:
             secrets=_NoSecrets(),
         )
 
-    async def setup(self, *bundles: dict[str, Any]) -> World:
+    async def setup(self, *bundles: dict[str, Any], s09: dict[str, Any] | None = None) -> World:
+        """`s09`: the conversation bundle the tenant registered; the shipped one by default."""
         register = RegisterProcessVersionHandler(
             self.versions, self.persistence, self.processes, ledger=self.ledger
         )
-        for one in (yaml.safe_load(S09.read_text(encoding="utf-8")), daily(), *bundles):
+        shipped = s09 if s09 is not None else yaml.safe_load(S09.read_text(encoding="utf-8"))
+        for one in (shipped, daily(), *bundles):
             await register.execute(RegisterProcessVersion(one, tenant=TENANT, by="idn_admin"))
         await self.identity.directory.add(TENANT, WHO, (TENANT,), roles=("ops",))
         return self
@@ -228,6 +241,136 @@ class World:
         return run, await self.talking.view(await self.who())
 
 
+async def test_a_turn_is_read_by_its_person_and_by_nobody_else() -> None:
+    """UC-1.14 §2, "Nobody reads another person's conversation": the turn's run is its person's
+    alone, copied from S-09's `visibility: starter` when it was created (ADR-0339). An
+    administrator of the tenant, who holds the owner role, reads it nowhere and counts it nowhere;
+    the person reads it."""
+    world = await World().setup()
+    run, _ = await world.turn("hello", answer("Hello."))
+    assert run.visibility == "starter" and run.private_to == WHO
+    levels = LevelQueries(
+        RepositoryLevelRecords(
+            world.persistence,
+            world.runs,
+            world.processes,
+            world.versions,
+            MemoryProvenanceStore(world.persistence),
+            MemoryRepository(world.persistence, Request),
+        )
+    )
+    mine = Reader(tenant=TENANT, identity=WHO, roles=("ops",))
+    administrator = Reader(tenant=TENANT, identity="idn_admin", roles=("owner",))
+    assert await levels.run(mine, run.id) is not None
+    assert await levels.run(administrator, run.id) is None
+    assert await levels.stages(administrator, run.id) is None
+    for reader, seen in ((mine, [run.id]), (administrator, [])):
+        level = await levels.process(reader, "s09-conversation-turn")
+        assert level is not None, "the process itself stays visible"
+        document = level.document()
+        assert [r["id"] for r in document.get("runs", [])] == seen
+        assert not document.get("counts"), "the turns are counted for nobody"
+
+
+async def test_on_a_tenant_with_s09_version_1_only_a_new_turn_is_its_persons_alone() -> None:
+    """An instance installed before this release registered S-09 version 1, which declares no
+    `visibility`, and nothing registers version 2 on it by itself (ADR-0263). The conversation
+    process the operator names holds every new turn to its person all the same (ADR-0339 §6):
+    the run is created `starter`, nobody else reads or counts it."""
+    version_1 = yaml.safe_load(S09.read_text(encoding="utf-8"))
+    version_1["version"] = "1"
+    del version_1["visibility"]
+    world = await World(alone=("s09-conversation-turn",)).setup(s09=version_1)
+    async with world.persistence.transaction(TENANT):
+        registered = await world.versions.list(TENANT)
+    assert {v.ref for v in registered if v.process_id == "s09-conversation-turn"} == {
+        "s09-conversation-turn@1"
+    }
+    assert all(v.visibility == "process" for v in registered), "version 1 declares nothing"
+
+    run, _ = await world.turn("hello", answer("Hello."))
+
+    assert run.process_version == "s09-conversation-turn@1"
+    assert run.visibility == "starter" and run.private_to == WHO
+    levels = LevelQueries(
+        RepositoryLevelRecords(
+            world.persistence,
+            world.runs,
+            world.processes,
+            world.versions,
+            MemoryProvenanceStore(world.persistence),
+            MemoryRepository(world.persistence, Request),
+        )
+    )
+    mine = Reader(tenant=TENANT, identity=WHO, roles=("ops",))
+    administrator = Reader(tenant=TENANT, identity="idn_admin", roles=("owner",))
+    assert await levels.run(mine, run.id) is not None
+    assert await levels.run(administrator, run.id) is None
+    level = await levels.process(administrator, "s09-conversation-turn")
+    assert level is not None
+    assert not level.document().get("runs") and not level.document().get("counts")
+
+
+async def test_without_the_rule_a_version_1_turn_would_be_read_by_others() -> None:
+    """The counterpart: the same tenant, wired without naming the conversation process, copies
+    version 1's default. The rule above is what keeps the turn private, not the bundle."""
+    version_1 = yaml.safe_load(S09.read_text(encoding="utf-8"))
+    version_1["version"] = "1"
+    del version_1["visibility"]
+    world = await World().setup(s09=version_1)
+    run, _ = await world.turn("hello", answer("Hello."))
+    assert run.visibility == "process"
+
+
+async def test_the_ledger_export_shows_that_a_turn_ran_and_nothing_that_was_said() -> None:
+    """ADR-0339, where the promise ends: the owner's ledger export holds every entry of the
+    tenant, a turn's included. Of a turn it shows the run's and the step's identifiers, the
+    process version, the kinds and outcomes of its entries, who acted, the digests of what was
+    read and produced, and what it consumed. It shows no word of the person's message, of the
+    turns before it, or of the answer."""
+    world = await World().setup()
+    said = "Please tell me why invoice INV-ZEBRA-4711 is late"
+    answered = "Invoice INV-ZEBRA-4711 waits for the approver ORCA-QUILL."
+    run, _ = await world.turn(said, answer(answered))
+    async with world.persistence.transaction(TENANT):
+        entries = await world.ledger.entries(TENANT)
+    text = exported(entries).decode("utf-8")
+    assert run.id in text and "s09-conversation-turn@" in text, "that a turn ran is shown"
+    for word in ("ZEBRA", "ORCA", "QUILL", "approver", "invoice", "late"):
+        assert word.lower() not in text.lower(), word
+
+
+def test_no_step_of_a_turn_waits_for_the_role_its_fallback_names() -> None:
+    """S-09's steps name the role `owner` as their fallback. The run engine addresses a block to
+    a fallback's role only for an `ml` step whose model is unsure; a `human` or `wait` step
+    waits for a person itself. S-09 has neither: a turn whose adapter is unavailable escalates,
+    and its escalation reaches no role (ADR-0339 §5). This holds as long as the bundle keeps it."""
+    shipped = yaml.safe_load(S09.read_text(encoding="utf-8"))
+    methods = {step["method"] for step in shipped["steps"]}
+    assert methods.isdisjoint({"ml", "human", "wait"}), methods
+    assert shipped["visibility"] == "starter"
+
+
+def test_every_run_engine_is_told_the_conversation_processes() -> None:
+    """ADR-0339 §6 holds in every composition that builds a run engine — the daemon, the
+    command line's local wiring and a replay — not only in the daemon: each passes `alone`,
+    from the process the operator names as the conversation."""
+    assert conversation_processes(None) == () and conversation_processes(" ") == ()
+    assert conversation_processes("talk") == ("talk",)
+    sites = []
+    for path in sorted((ROOT / "src" / "taktus").rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        start = 0
+        while (at := text.find("VersionVisibilities(", start)) >= 0:
+            start = at + 1
+            if text[at - 6 : at] == "class ":
+                continue
+            call = text[at : at + 400]
+            sites.append((path.name, "alone=conversation_processes(" in call))
+    assert {name for name, _ in sites} == {"daemon.py", "local.py", "replay.py"}, sites
+    assert all(told for _, told in sites), sites
+
+
 class _NoSecrets:
     def carried_by(self, text: str) -> bool:
         return False
@@ -241,7 +384,7 @@ async def test_a_turn_runs_as_a_budgeted_process_and_its_act_waits_for_the_yes()
     )
 
     assert run.state is RunState.FINISHED, run
-    assert run.identity == WHO and run.process_version == "s09-conversation-turn@1"
+    assert run.identity == WHO and run.process_version == "s09-conversation-turn@2"
     assert run.budget is not None, "the turn runs under its budget"
     async with world.persistence.transaction(TENANT):
         kinds = {e.kind for e in await world.ledger.entries(TENANT) if e.refs.run_id == run.id}

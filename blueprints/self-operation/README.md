@@ -523,6 +523,18 @@ and so does a message in a chat that no rule of the owner's conversation reads a
 starts on. The instance starts it only where its operator names it:
 `TAKTUS_CONVERSATION_PROCESS=s09-conversation-turn` (ADR-0092).
 
+**Each turn is its person's alone** (`visibility: starter`, ADR-0339). The run, its steps, its
+trace, its spend and its changes in the stream are read by the person who took the turn and by
+nobody else, whatever role a reader holds; no count shows the turns. A turn that fails is not
+delivered to any role as an escalation: the person reads in their conversation that no answer
+was formed. The ledger, and its export, still show that a turn ran.
+
+An instance that registered version 1 before holds every new turn its person's alone all the
+same: the conversation process the operator names is its starter's, whatever its version
+declares (ADR-0339 §6). Register version 2 as a step of the upgrade
+(`docs/guides/administration/upgrading.md`, section 4), so that the bundle says what the
+instance does.
+
 `tests/composition/test_conversation.py` runs it end to end with a scripted model.
 
 ### Its autonomy, with the reason

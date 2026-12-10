@@ -12,9 +12,14 @@ surface (#448, ADR-0149).
   tokens in and out, wall time, and each case's results beside the others'.
 
 Each needs an account key in `Authorization: Bearer`, or the web app's session. A trial of
-another tenant, or one that does not exist, is answered `404` alike. Until rights per role exist
-(UC-7.3), an identity the tenant knows may start a trial, as it may rehearse a proposal. Starting
-one binds no model: the choice stays the person's act (M3.12, M3.14).
+another tenant, or one that does not exist, is answered `404` alike, and so is a case naming a
+process the reader may not see (UC-6.4). A trial with a case of a process the reader may not see
+is left out of the list and answered `404` alike: its report sums those runs into every
+candidate's figures, so no part of it can be shown without telling what is hidden (UC-6.10).
+Starting a trial and declining an offer prepare a change of the model a process's steps reach,
+so each needs the right registering a version needs,
+`process.approve`, asked as registration asks it (UC-7.3, ADR-0257 §2). Starting one binds no
+model: the choice stays the person's act (M3.12, M3.14).
 """
 
 from __future__ import annotations
@@ -26,9 +31,16 @@ from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from taktus.adapters.driving.rest.guards import hidden_process, not_approving, sees_process
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
-from taktus.components.accounting.application.service import OCCASIONS, NamedCase, TrialError
+from taktus.components.accounting.application.service import (
+    OCCASIONS,
+    NamedCase,
+    Trial,
+    TrialError,
+    TrialRead,
+)
 from taktus.ports.identity import Resolution
 
 type Authenticated = Callable[[RestServices, str | None], Awaitable[Resolution | None]]
@@ -86,6 +98,24 @@ def _refused(error: TrialError) -> JSONResponse:
     return problem(status, str(error), kind=error.kind)
 
 
+def processes_of(trial: Trial) -> set[str]:
+    """Every process a trial's cases name: those it ran and those it left out. A case's key is
+    `<process>/<case>` (ADR-0149 §1)."""
+    found = {case.process_version.rsplit("@", 1)[0] for case in trial.cases}
+    found.update(key.split("/", 1)[0] for key in trial.left_out)
+    for cases in trial.runs.values():
+        found.update(key.split("/", 1)[0] for key in cases)
+    return found
+
+
+def readable(who: Resolution, trial: Trial, read: TrialRead | None = None) -> bool:
+    """Whether the reader may see every process the trial's report sums (UC-6.4 §2)."""
+    named = processes_of(trial)
+    if read is not None:
+        named.update(v.process for v in read.validations)
+    return all(sees_process(who, process) for process in named)
+
+
 def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     routes = APIRouter(tags=["trials"])
     common: dict[int | str, dict[str, Any]] = {
@@ -107,7 +137,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         offered = await services.trials.offers(who.tenant)
         return JSONResponse(
             {
-                "trials": [t.document() for t in found],
+                "trials": [t.document() for t in found if readable(who, t)],
                 "offers": [o.document() for o in offered],
             }
         )
@@ -139,6 +169,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         status_code=201,
         responses={
             201: {"description": "The trial, its runs submitted."},
+            403: {"description": "Your roles do not hold process.approve.", **PROBLEM},
+            404: {"description": "A case names a process you may not see.", **PROBLEM},
             409: {"description": "No process asks for the purpose with cases.", **PROBLEM},
             **common,
         },
@@ -147,6 +179,11 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (refused := await not_approving(services, who)) is not None:
+            return refused
+        for case in body.cases:
+            if (hidden := hidden_process(who, case.process)) is not None:
+                return hidden
         try:
             trial = await services.trials.start(
                 who.tenant,
@@ -168,6 +205,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         "with you as its actor. Declining binds and starts nothing (ADR-0149 §3).",
         responses={
             200: {"description": "The offer declined."},
+            403: {"description": "Your roles do not hold process.approve.", **PROBLEM},
             404: {"description": "No such offer stands now.", **PROBLEM},
             **common,
         },
@@ -176,6 +214,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if (refused := await not_approving(services, who)) is not None:
+            return refused
         try:
             await services.trials.decline(
                 who.tenant, body.purpose, body.occasion, body.model, who.identity, body.reason
@@ -209,6 +249,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
             found = await services.trials.read(who.tenant, trial_id)
         except TrialError as error:
             return _refused(error)
+        if not readable(who, found.trial, found):
+            return _refused(TrialError("unknown", f"no trial {trial_id!r}"))
         return JSONResponse(found.document())
 
     return routes

@@ -224,6 +224,9 @@ cat "$work/before.txt"
 say "4a. this checkout's migrations, while the previous release still serves (ADR-0093)"
 # What the cluster's pre-upgrade hook does: the schema moves first, the old process keeps running.
 current run --rm --no-deps -T taktus alembic -c migrations/alembic.ini upgrade head
+# The mixed-release window starts here: a migration that contracts takes the previous release
+# out of readiness now, and nothing serves until this checkout's first replica is ready.
+migrated="$(python3 -c 'import time; print(time.time())')"
 if git show "${from}:src/taktus/adapters/driven/postgres/migrate.py" | grep -q "OLDEST_CODE"; then
     # The previous release reads the range (#330). Whether it must stay ready is the schema's
     # word: `taktus_oldest_code()` names the oldest build it serves. While that build is in the
@@ -249,6 +252,7 @@ fi
 say "4. the upgrade: the containers replaced by this checkout's, migrating on start"
 current up --no-build --detach --wait
 curl -fsS "${api}/ready" | grep -q '"status": *"ready"' && echo "ready on this checkout"
+python3 -c 'import sys, time; print(f"the mixed-release window: {time.time() - float(sys.argv[1]):.1f} s from the migration to the first replica of this checkout ready")' "$migrated"
 
 say "5. every run where it was, its chain intact"
 for run in "$finished" "$waiting" "$halted" "$escalated"; do

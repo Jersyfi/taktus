@@ -42,6 +42,7 @@ from sqlalchemy import (
 )
 
 from taktus.adapters.driven.postgres import _schema as s
+from taktus.adapters.driven.postgres.credentials import index_keys_of
 from taktus.adapters.driven.postgres.persistence import PostgresPersistence
 from taktus.ports.persistence import ArchivedRows, TenantEntry, TenantNotEmpty
 
@@ -50,6 +51,7 @@ LEFT_OUT = frozenset(
         "tenant",  # the registry's own row: the restore adds it from the export's entry
         "ledger_projection",  # derived from the ledger and rebuilt from it (ADR-0105)
         "browser_session",  # a sign-in to the instance it was made on (ADR-0119)
+        "credential_index",  # derived from the identities, and indexed again on restore (ADR-0340)
         "link_code",  # a one-time code for linking an account, minutes long (ADR-0040)
         "backup_outcome",  # what the backup program of the old instance recorded (ADR-0106)
     }
@@ -175,6 +177,8 @@ class PostgresTenantArchive:
                 written += len(rows)
                 if table is s.ledger_entry:
                     highest = max((int(r["seq"]) for r in rows), default=0)
+            # The keys of the restored identities, findable before a tenant is known (ADR-0340).
+            await index_keys_of(connection, entry.id)
         if highest:
             async with self._persistence.engine.begin() as owner:
                 await owner.execute(

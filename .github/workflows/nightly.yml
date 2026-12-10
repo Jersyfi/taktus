@@ -8,7 +8,8 @@ name: nightly
 # - the backup and the restore by hand, against a real database and the backup image;
 # - an upgrade from the newest release before `main` to `main`, every run resuming at its boundary;
 # - the scale tests: listing 2 000 runs, the ledger's reads at 500 000 entries;
-# - a first rehearsed process from nothing, without a person, within ten minutes (ADR-0136 §7).
+# - a first rehearsed process from nothing, without a person, within ten minutes (ADR-0136 §7);
+# - the smoke crawl of the web app, every route as two identities at two widths (ADR-0341).
 #
 # `report` reads the run: a red job opens the issue "nightly is red" with priority high, or adds
 # to it; a green run closes it. A job red twice in a row is marked there, and is mended, or
@@ -137,11 +138,23 @@ jobs:
       - name: a first rehearsed process, from nothing, measured
         run: make verify-first-process
 
+  web-smoke:
+    if: github.repository == 'Jersyfi/taktus' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: make install
+      - run: make browser
+      - name: every route of the web app, as two identities at two widths
+        run: make web-smoke
+
   # Reads the run and keeps the issue "nightly is red": opened with priority high, or added to,
   # when a job is red; closed when every job is green. Not on a pull request: the ring of `main`
   # is what the issue is about.
   report:
-    needs: [conformance, kind, backup, upgrade, scale, first-process]
+    needs: [conformance, kind, backup, upgrade, scale, first-process, web-smoke]
     if: always() && github.repository == 'Jersyfi/taktus' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5

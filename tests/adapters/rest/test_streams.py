@@ -158,6 +158,34 @@ async def test_the_map_and_the_lanes_are_read_from_the_records_and_store_nothing
     assert is_problem(missing, 404)
 
 
+async def test_a_run_that_is_one_persons_alone_is_in_no_stream_figure(client: Client) -> None:
+    """ADR-0339 §4: a run that is its starter's alone is counted for nobody. A value stream's
+    figures sum the finished runs of its processes for every reader of the stream; such a run
+    is not among them, and the one of another kind still is."""
+    http, given, base = client
+    keys = await world(given)
+    await http.put(f"{base}/streams/order-to-cash", json=STREAM, headers=bearer(keys["idn_owner"]))
+    for run_id, visibility in (("run_shared", "process"), ("run_alone", "starter")):
+        run = await a_run(given, run_id)
+        async with given.persistence.transaction(TENANT):
+            await given.runs.put(
+                TENANT,
+                run.model_copy(
+                    update={
+                        "process_version": "order@1",
+                        "state": RunState.FINISHED,
+                        "identity": "idn_ada",
+                        "visibility": visibility,
+                        "updated_at": run.created_at + timedelta(hours=2),
+                    }
+                ),
+            )
+    for reader in ("idn_ada", "idn_owner"):
+        drawn = (await http.get(f"{base}/streams", headers=bearer(keys[reader]))).json()
+        (card,) = drawn["core"]
+        assert card["figures"]["runs"] == 1, (reader, card["figures"])
+
+
 async def test_another_tenant_sees_no_stream_and_no_process_of_this_one(client: Client) -> None:
     http, given, base = client
     keys = await world(given)

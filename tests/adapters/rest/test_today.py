@@ -82,7 +82,7 @@ async def test_the_start_page_is_one_answer_with_the_figures_of_the_routes_it_re
     assert counts["open_incidents"] == operation["incidents"]["open"]
     assert counts["open_alerts"] == operation["alerts"]["in_effect"]
     assert counts["running_now"] == sum(a["working"] for a in overview["areas"])
-    assert counts["waiting_for_you"] == 2, "the need and the alert"
+    assert counts["waiting_for_you"] == 3, "the need, the alert and the failure it lists"
     kinds = [w["kind"] for w in today["waits"]]
     assert kinds[:2] == ["need", "alert"] or kinds[:2] == ["alert", "need"], "urgent first"
     assert kinds[-1] == "failure" and len(today["waits"]) <= 5

@@ -61,6 +61,7 @@ def test_the_document_is_openapi_3_1_with_the_prefix_as_a_server_variable() -> N
         "/connections/{capability}/grant",
         "/subjects/requests/{request_id}",
         "/subjects/requests/{request_id}/confirm",
+        "/subjects/requests/{request_id}/export",
         "/subjects/requests/{request_id}/withdraw",
         "/processes/{process_id}/variants",
         "/session",

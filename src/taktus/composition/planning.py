@@ -26,7 +26,12 @@ from taktus.components.command.application.service import (
     PlanningError,
     ReviseDraft,
 )
-from taktus.components.command.domain.model import AgentPart, Estimate, PlanDraft
+from taktus.components.command.domain.model import (
+    AdministrationPart,
+    AgentPart,
+    Estimate,
+    PlanDraft,
+)
 from taktus.components.command.domain.service.guided import (
     SAFE_LEVELS,
     Mode,
@@ -176,15 +181,38 @@ class PlanActs:
             ReviseDraft(draft_id=draft.id, tenant=tenant, by=identity, changes=changes)
         )
 
+    async def carried_act(
+        self, tenant: Tenant, identity: str, draft_id: str
+    ) -> AdministrationPart | None:
+        """The administrative act the draft carries, once everything commissioning it asks
+        before writing holds for `identity`; None for a draft that carries none. A surface asks
+        it before it asks for the account key again (ADR-0342)."""
+        draft = await self.get(tenant, identity, draft_id)
+        if draft.administration is None:
+            return None
+        if self._administration is None:
+            raise PlanningError(
+                "an administrative act is carried out where the identity component is "
+                "wired; it never becomes a plan alone (ADR-0296)"
+            )
+        return await self._administration.checked(tenant, identity, draft)
+
     async def commission_and_start(
-        self, tenant: Tenant, identity: str, draft_id: str, *, accept_demand: bool = False
+        self,
+        tenant: Tenant,
+        identity: str,
+        draft_id: str,
+        *,
+        accept_demand: bool = False,
+        rechecked: bool = False,
     ) -> tuple[Plan, Run | None]:
         """The draft commissioned, and for a draft that describes a process, the run of the
         describe process its goal was handed to as the description (ADR-0290). A draft that
         describes a process is refused, writing nothing, where no describe process is wired.
         A describe run that needs much is refused with `DemandToAccept`, carrying its
         estimated demand, until the person accepts it; nothing is commissioned before
-        (ADR-0299 §1)."""
+        (ADR-0299 §1). A draft that carries an administrative act is commissioned only
+        `rechecked`: the person entered their account key again for it (ADR-0342)."""
         draft = await self.get(tenant, identity, draft_id)
         if draft.describes is not None and self._describe is None:
             raise PlanningError(
@@ -195,17 +223,21 @@ class PlanActs:
             shown = await self._describe.describe_demand(tenant, identity)
             if shown is not None and shown["much"]:
                 raise DemandToAccept(shown)
-        plan = await self._commissioned(tenant, identity, draft)
+        plan = await self._commissioned(tenant, identity, draft, rechecked=rechecked)
         if draft.describes is None or self._describe is None or draft.goal is None:
             return plan, None
         run = await self._describe.ask(tenant, draft.describes, draft.goal, identity)
         return plan, run
 
-    async def commission(self, tenant: Tenant, identity: str, draft_id: str) -> Plan:
-        plan, _ = await self.commission_and_start(tenant, identity, draft_id)
+    async def commission(
+        self, tenant: Tenant, identity: str, draft_id: str, *, rechecked: bool = False
+    ) -> Plan:
+        plan, _ = await self.commission_and_start(tenant, identity, draft_id, rechecked=rechecked)
         return plan
 
-    async def _commissioned(self, tenant: Tenant, identity: str, draft: PlanDraft) -> Plan:
+    async def _commissioned(
+        self, tenant: Tenant, identity: str, draft: PlanDraft, *, rechecked: bool
+    ) -> Plan:
         draft_id = draft.id
         if draft.administration is not None:
             if self._administration is None:
@@ -213,7 +245,9 @@ class PlanActs:
                     "an administrative act is carried out where the identity component is "
                     "wired; it never becomes a plan alone (ADR-0296)"
                 )
-            return await self._administration.commission(tenant, identity, draft)
+            return await self._administration.commission(
+                tenant, identity, draft, rechecked=rechecked
+            )
         if draft.agent is not None:
             if self._agents is None:
                 raise PlanningError(

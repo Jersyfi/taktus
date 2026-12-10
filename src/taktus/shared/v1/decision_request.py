@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import Field, model_validator
 
@@ -60,6 +61,15 @@ class AnswerInterpreted(Value):
     modifications: str | None = None
 
 
+class LastAnswer(Value):
+    """The words of the last answer that took no effect, kept with the open request as a note
+    and never acted on (UC-7.4): free text no single option could be read from (`unread`), or
+    an answer whose reading the person rejected (`rejected`)."""
+
+    text: str = Field(min_length=1)
+    read: Literal["unread", "rejected"]
+
+
 class DecisionRequest(Value):
     id: str = Field(min_length=1)
     raised_by: RaisedBy
@@ -73,6 +83,7 @@ class DecisionRequest(Value):
     status: DecisionStatus
     answer_raw: str | None = None
     answer_interpreted: AnswerInterpreted | None = None
+    last_answer: LastAnswer | None = None
     outcome: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")

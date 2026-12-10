@@ -27,8 +27,10 @@ from typing import Any
 import yaml
 
 from taktus.adapters.driven.clock import SystemClock, SystemIdentifiers, SystemRandomness
+from taktus.adapters.driven.configuration import EnvironmentConfiguration
 from taktus.adapters.driven.memory import (
     MemoryBackupLog,
+    MemoryCredentialIndex,
     MemoryLedgerStore,
     MemoryObjectStore,
     MemoryPersistence,
@@ -39,6 +41,7 @@ from taktus.adapters.driven.memory import (
 )
 from taktus.adapters.driven.postgres import (
     PostgresBackupLog,
+    PostgresCredentialIndex,
     PostgresLedgerStore,
     PostgresPersistence,
     PostgresProjectionStore,
@@ -68,7 +71,11 @@ from taktus.components.run.application.service import EngineOptions, RunEngine, 
 from taktus.components.run.domain.model import Cause, Run, RunState, StepState
 from taktus.components.run.domain.service.replay import RecordedEnd, RecordedStep, differences
 from taktus.composition.decisions import decision_wiring
-from taktus.composition.levels import VersionStatements
+from taktus.composition.levels import (
+    VersionStatements,
+    VersionVisibilities,
+    conversation_processes,
+)
 from taktus.composition.local import Stores
 from taktus.ports.model import PriceTable
 from taktus.ports.persistence import Repository, Stored
@@ -147,6 +154,8 @@ async def stores(database: str | None) -> AsyncIterator[Stores]:
             tenants=MemoryTenantStore(memory),
             projection_store=MemoryProjectionStore(memory),
             backups=MemoryBackupLog(memory),
+            credentials=MemoryCredentialIndex(memory),
+            sessions=MemoryRepository(memory, BrowserSession),
             storage="memory",
         )
         return
@@ -164,6 +173,8 @@ async def stores(database: str | None) -> AsyncIterator[Stores]:
             tenants=PostgresTenantStore(postgres),
             projection_store=PostgresProjectionStore(postgres),
             backups=PostgresBackupLog(postgres),
+            credentials=PostgresCredentialIndex(postgres),
+            sessions=PostgresRepository(postgres, BrowserSession),
             storage="database",
         )
     finally:
@@ -193,8 +204,9 @@ async def replay(bundle: Mapping[str, Any] | Path, directory: Path, store: Store
         identities=store.of(Identity),
         links=store.of(ChannelLink),
         codes=store.of(LinkCode),
-        sessions=store.of(BrowserSession),
+        sessions=store.sessions,
         rights=store.of(RoleRights),
+        credentials=store.credentials,
         work=store.work,
         ledger=ledger,
         clock=clock,
@@ -224,6 +236,11 @@ async def replay(bundle: Mapping[str, Any] | Path, directory: Path, store: Store
         decisions=decisions.requests,
         replay=ReplayPools(recording, directory),
         statements=VersionStatements(store.work, store.of(ProcessVersion)),
+        visibilities=VersionVisibilities(
+            store.work,
+            store.of(ProcessVersion),
+            alone=conversation_processes(EnvironmentConfiguration().get("conversation.process")),
+        ),
     )
     command = Command(
         id=ids.new("cmd"),

@@ -35,7 +35,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from taktus.adapters.driving.inventory import read_recorded
-from taktus.adapters.driving.rest.operation import backup_standing
+from taktus.adapters.driving.rest.operation import backup_standing, is_open, visible_incidents
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.command.application.service import PlanningError
@@ -43,6 +43,7 @@ from taktus.components.command.domain.service.guided import Mode
 from taktus.components.governance.application.service import SetOrgUnitQuota
 from taktus.components.identity.application.service import IdentityError
 from taktus.components.identity.domain.model import Right
+from taktus.components.reporting.domain.model import Reader
 from taktus.ports.identity import Resolution
 
 type Authenticated = Callable[[RestServices, str | None], Awaitable[Resolution | None]]
@@ -345,7 +346,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         summary="The instance's health",
         description="The release this process runs, whether it may receive traffic and, if "
         "not, why, the roles it serves and whether it leads; for your tenant, how the backup "
-        "stands, how many alerts are in effect and how many incidents are open (ADR-0295). "
+        "stands, how many alerts are in effect and how many incidents are open — of those "
+        "`GET /incidents` lists you, so the count opens a list of that many (ADR-0295). "
         "`taktusctl health` shows the same.",
         responses={200: {"description": "The instance's health."}, **common},
     )
@@ -356,7 +358,11 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         reason = await services.ready()
         backup = await services.operation.backup(who.tenant)
         alerts = await services.operation.alerts(who.tenant)
-        incidents = await services.operation.incidents(who.tenant)
+        # The incidents list's predicate: the count opens a list of that many (UC-13.7 §2).
+        reader = Reader(
+            tenant=who.tenant, identity=who.identity, roles=who.roles, unseen=who.unseen
+        )
+        incidents = await visible_incidents(services, reader)
         await read_recorded(
             services.ledger, services.work, who.tenant, "instance.health", who.identity
         )
@@ -369,7 +375,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
                 "leading": services.leading,
                 "backup": backup_standing(backup),
                 "alerts_in_effect": sum(1 for a in alerts if a.alert.in_effect and not a.closed),
-                "incidents_open": sum(1 for i in incidents if i.closed_at is None),
+                "incidents_open": sum(1 for i in incidents if is_open(i)),
             }
         )
 

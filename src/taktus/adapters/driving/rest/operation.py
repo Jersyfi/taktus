@@ -11,9 +11,11 @@
 
 Every route reads the account key from `Authorization: Bearer` and nowhere else. An incident
 and a signal are about a process, and a reader sees them where the one predicate lets them see
-the process. An alert, the backup and the daily report are reports to the owner: the owner and
-the people the owner named read them, as they read every report (ADR-0045). Nothing here names
-a person (principle 14): every record names a run, a step, a process, a role or a department.
+the process; the owner and the people the owner named read every signal, as the daily report
+they read lists them. Every count uses the predicate of the list it heads. An alert, the
+backup and the daily report are reports to the owner: the owner and the people the owner named
+read them, as they read every report (ADR-0045). Nothing here names a person (principle 14):
+every record names a run, a step, a process, a role or a department.
 """
 
 from __future__ import annotations
@@ -66,6 +68,34 @@ def _sees(reader: Reader, tenant: str, process_id: str) -> bool:
     """Whether the reader may see a record about this process: the one predicate, through its
     module (ADR-0055 §5)."""
     return visibility.may_see_process(reader, ProcessRef(id=process_id, tenant=tenant))
+
+
+def is_open(incident: Incident) -> bool:
+    """Whether an incident counts as open: the one predicate of every count of open incidents
+    and of the incidents list's "open" (UC-13.7 §2)."""
+    return incident.state is IncidentState.OPEN
+
+
+async def visible_incidents(services: RestServices, reader: Reader) -> list[Incident]:
+    """The incidents the reader may see, open and closed, newest first: the incidents list's
+    predicate, which every count of incidents uses too, so that a count opens a list of that
+    many (UC-13.7 §2)."""
+    found = await services.operation.incidents(reader.tenant)
+    return [i for i in found if _sees(reader, i.tenant, i.process_id)]
+
+
+async def visible_signals(
+    services: RestServices, reader: Reader, owner: bool
+) -> list[tuple[Corridor, Judged]]:
+    """The signals the reader may see, judged now. `owner` says whether the reader reads the
+    owner's reports: such a reader reads the daily report, which is raised from every signal in
+    force, and so reads every signal here too — the daily report's predicate, so that the
+    signals list never says less than the daily report beside it (UC-13.7 §2). Every other
+    reader sees a signal where they may see its process."""
+    found = await services.operation.signals(reader.tenant)
+    if owner:
+        return list(found)
+    return [(c, j) for c, j in found if _sees(reader, c.tenant, c.process)]
 
 
 def incident_view(incident: Incident) -> dict[str, Any]:
@@ -222,7 +252,7 @@ def summary(
         "tenant": tenant,
         "incidents": {
             "readable": True,
-            "open": sum(1 for i in incidents if i.state is IncidentState.OPEN),
+            "open": sum(1 for i in incidents if is_open(i)),
             "total": len(incidents),
         },
         "signals": {
@@ -269,12 +299,10 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         return await services.owner_reports.may_read(reader.tenant, reader.identity)
 
     async def incidents(reader: Reader) -> list[Incident]:
-        found = await services.operation.incidents(reader.tenant)
-        return [i for i in found if _sees(reader, i.tenant, i.process_id)]
+        return await visible_incidents(services, reader)
 
     async def signals(reader: Reader) -> list[tuple[Corridor, Judged]]:
-        found = await services.operation.signals(reader.tenant)
-        return [(c, j) for c, j in found if _sees(reader, c.tenant, c.process)]
+        return await visible_signals(services, reader, await owners(reader))
 
     @routes.get(
         "/operation",
@@ -360,7 +388,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     @routes.get(
         "/signals",
         summary="The signals, judged against their corridors",
-        description="Every signal in force whose process you may see, judged now: normal, "
+        description="Every signal in force whose process you may see — every one, for the "
+        "owner and the people the owner named, who read the daily report — judged now: normal, "
         "yellow, red, or not measured with the reason, beside its corridor — the thresholds, "
         "the role a red value reaches, where a deviation is worked — and the run and the step "
         "that measured the newest value (ADR-0109). A corridor names the operation, a role or "

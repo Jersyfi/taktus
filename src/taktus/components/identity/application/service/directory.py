@@ -65,6 +65,7 @@ from taktus.components.identity.domain.model import (
     session_id,
 )
 from taktus.ports.clock import Clock, Randomness
+from taktus.ports.credentials import CredentialIndex, CredentialKind, IndexedCredential
 from taktus.ports.identity import (
     IdentityResolver,
     IdentitySource,
@@ -73,7 +74,7 @@ from taktus.ports.identity import (
     UnknownSenderAnswer,
 )
 from taktus.ports.ledger import Fact, Ledger
-from taktus.ports.persistence import Repository, Tenant, UnitOfWork
+from taktus.ports.persistence import Removable, Repository, Tenant, UnitOfWork
 from taktus.shared.v1 import Capability, LedgerRefs
 
 CREATED = "identity.created"
@@ -147,10 +148,6 @@ def _digest_of(document: dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-FOUND_KEPT = 10_000
-"""How many digests the directory remembers the tenant of before it forgets them all."""
-
-
 class IdentityDirectory(IdentityResolver):
     def __init__(
         self,
@@ -159,8 +156,9 @@ class IdentityDirectory(IdentityResolver):
         identities: Repository[Identity],
         links: Repository[ChannelLink],
         codes: Repository[LinkCode],
-        sessions: Repository[BrowserSession],
+        sessions: Removable[BrowserSession],
         rights: Repository[RoleRights],
+        credentials: CredentialIndex,
         work: UnitOfWork,
         ledger: Ledger,
         clock: Clock,
@@ -175,6 +173,8 @@ class IdentityDirectory(IdentityResolver):
         self._codes = codes
         self._sessions = sessions
         self._rights = rights
+        self._credentials = credentials
+        """Where a key's or a session's digest names its tenant, in one read (ADR-0340)."""
         self._session_lifetime = session_lifetime
         self._work = work
         self._ledger = ledger
@@ -182,8 +182,6 @@ class IdentityDirectory(IdentityResolver):
         self._randomness = randomness
         self._source = source
         self._structure = structure
-        self._found: dict[str, Tenant] = {}
-        """The tenant each key's or session's digest was last found in (ADR-0320)."""
 
     async def _seen(self, resolution: Resolution) -> Resolution:
         """The resolution with what the organisation's structure keeps from the identity's
@@ -277,32 +275,28 @@ class IdentityDirectory(IdentityResolver):
         and in constant time."""
         if not key.startswith(KEY_PREFIX):
             return None
-        wanted = digest(key)
-        for tenant in await self._served_first(wanted):
-            async with self._work.transaction(tenant):
-                identities = await self._identities.list(tenant)
-            for identity in identities:
-                if identity.key_digest is not None and hmac.compare_digest(
-                    identity.key_digest, wanted
-                ):
-                    self._found_in(wanted, tenant)
-                    return await self._seen(_resolution(identity))
+        found = await self._holder(digest(key), "key")
+        return None if found is None else await self._seen(_resolution(found))
+
+    async def _holder(self, wanted: str, kind: CredentialKind) -> Identity | None:
+        """The identity whose key of `kind` has the digest `wanted`, or None. The index names
+        where to look, in one read; a digest it does not hold reads no tenant. The identity's
+        own record decides, its digest compared in constant time (ADR-0340)."""
+        rows = await self._credentials.find(wanted, kind)
+        if not rows:
+            return None
+        served = await self._tenants.served()
+        for row in rows:
+            if row.tenant not in served:
+                continue
+            async with self._work.transaction(row.tenant):
+                identity = await self._identities.get(row.tenant, row.identity)
+            held = None
+            if identity is not None:
+                held = identity.key_digest if kind == "key" else identity.agent_key_digest
+            if held is not None and hmac.compare_digest(held, wanted):
+                return identity
         return None
-
-    async def _served_first(self, wanted: str) -> list[Tenant]:
-        """The tenants served, the one a key's or a session's digest was last found in first:
-        a digest belongs to one tenant for good, so most lookups read one tenant. Whether it
-        still proves anything is read every time (ADR-0320)."""
-        served = list(await self._tenants.served())
-        hinted = self._found.get(wanted)
-        if hinted is None or hinted not in served:
-            return served
-        return [hinted, *(t for t in served if t != hinted)]
-
-    def _found_in(self, wanted: str, tenant: Tenant) -> None:
-        if len(self._found) >= FOUND_KEPT:
-            self._found.clear()
-        self._found[wanted] = tenant
 
     async def create_link_code(self, who: Resolution, channel: Capability) -> tuple[str, LinkCode]:
         """A single-use code that links the account `who` writes it from on `channel`. The
@@ -348,6 +342,16 @@ class IdentityDirectory(IdentityResolver):
         )
         async with self._work.transaction(who.tenant):
             await self._sessions.put(who.tenant, session)
+            await self._credentials.put(
+                who.tenant,
+                IndexedCredential(
+                    id=session.id,
+                    kind="session",
+                    tenant=who.tenant,
+                    identity=who.identity,
+                    expires_at=session.expires_at,
+                ),
+            )
         return token, session
 
     async def session(self, token: str) -> Resolution | None:
@@ -363,33 +367,44 @@ class IdentityDirectory(IdentityResolver):
         return await self._seen(_resolution(identity))
 
     async def sign_out(self, token: str) -> bool:
-        """The browser session ends now. False when the token names no session that still
-        held."""
+        """The browser session ends now: its row and its row of the credential index are
+        removed, so that nothing keeps when the person used the web app (ADR-0119 §6,
+        ADR-0340). False when the token names no session that still held; a session that no
+        longer held is removed all the same."""
         found = await self._session_of(token)
         if found is None:
             return False
         session, identity = found
-        now = self._clock.now()
-        if not session.holds(identity, now):
-            return False
+        held = session.holds(identity, self._clock.now())
         async with self._work.transaction(session.tenant):
-            await self._sessions.put(session.tenant, session.model_copy(update={"ended_at": now}))
-        return True
+            await self._sessions.remove(session.tenant, session.id)
+            await self._credentials.remove(session.tenant, session.id)
+        return held
+
+    async def sweep_credentials(self) -> int:
+        """Remove every row of the credential index whose credential expired or was replaced;
+        how many (ADR-0340)."""
+        return await self._credentials.sweep(self._clock.now())
 
     async def _session_of(self, token: str) -> tuple[BrowserSession, Identity] | None:
         if not token.startswith(SESSION_PREFIX):
             return None
         wanted = session_id(token)
-        for tenant in await self._served_first(wanted):
-            async with self._work.transaction(tenant):
-                session = await self._sessions.get(tenant, wanted)
+        rows = await self._credentials.find(wanted, "session")
+        if not rows:
+            return None
+        served = await self._tenants.served()
+        for row in rows:
+            if row.tenant not in served:
+                continue
+            async with self._work.transaction(row.tenant):
+                session = await self._sessions.get(row.tenant, wanted)
                 identity = (
                     None
                     if session is None
-                    else await self._identities.get(tenant, session.identity)
+                    else await self._identities.get(row.tenant, session.identity)
                 )
             if session is not None:
-                self._found_in(wanted, tenant)
                 return None if identity is None else (session, identity)
         return None
 
@@ -400,16 +415,8 @@ class IdentityDirectory(IdentityResolver):
         the MCP surface accepts only the one, the HTTP surface only the other (ADR-0131 §2)."""
         if not key.startswith(AGENT_KEY_PREFIX):
             return None
-        wanted = digest(key)
-        for tenant in await self._tenants.served():
-            async with self._work.transaction(tenant):
-                identities = await self._identities.list(tenant)
-            for identity in identities:
-                if identity.agent_key_digest is not None and hmac.compare_digest(
-                    identity.agent_key_digest, wanted
-                ):
-                    return await self._seen(_resolution(identity))
-        return None
+        found = await self._holder(digest(key), "agent_key")
+        return None if found is None else await self._seen(_resolution(found))
 
     async def issue_agent_key(self, tenant: Tenant, identity: str, *, by: str | None = None) -> str:
         """A new agent key for an identity, returned to be shown once; the one before stops
@@ -423,6 +430,7 @@ class IdentityDirectory(IdentityResolver):
             await self._identities.put(
                 tenant, existing.model_copy(update={"agent_key_digest": digest(key)})
             )
+            await self._indexed(tenant, identity, digest(key), "agent_key")
             await self._record(
                 tenant,
                 AGENT_KEY_ISSUED,
@@ -431,6 +439,16 @@ class IdentityDirectory(IdentityResolver):
                 document={"identity": identity},
             )
         return key
+
+    async def _indexed(
+        self, tenant: Tenant, identity: str, wanted: str, kind: CredentialKind
+    ) -> None:
+        """A new key of the identity indexed, and the one before it ended, in the open
+        transaction that gave the identity the key (ADR-0340)."""
+        await self._credentials.put(
+            tenant, IndexedCredential(id=wanted, kind=kind, tenant=tenant, identity=identity)
+        )
+        await self._credentials.end(tenant, identity, kind, self._clock.now(), keep=wanted)
 
     async def rights(self, who: Resolution) -> frozenset[Right]:
         """The rights the identity holds through its roles, as they are now (ADR-0131 §3)."""
@@ -531,6 +549,7 @@ class IdentityDirectory(IdentityResolver):
             if existing is not None:
                 raise IdentityExists(existing)
             await self._identities.put(tenant, added)
+            await self._indexed(tenant, identity, digest(key), "key")
             await self._record(
                 tenant,
                 CREATED,
@@ -605,6 +624,7 @@ class IdentityDirectory(IdentityResolver):
             await self._identities.put(
                 tenant, existing.model_copy(update={"key_digest": digest(key)})
             )
+            await self._indexed(tenant, identity, digest(key), "key")
             await self._record(
                 tenant, KEY_ISSUED, "issued", actor=by or identity, document={"identity": identity}
             )

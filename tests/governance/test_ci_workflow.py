@@ -48,7 +48,16 @@ def test_the_required_check_needs_every_other_job_and_always_reports() -> None:
 
 def test_every_selectable_lane_runs_only_when_the_change_selects_it() -> None:
     jobs = load(CI)["jobs"]
-    for lane in ("contracts", "web", "conformance", "test", "rehearse", "selftest", "timing"):
+    for lane in (
+        "contracts",
+        "web",
+        "web-smoke",
+        "conformance",
+        "test",
+        "rehearse",
+        "selftest",
+        "timing",
+    ):
         assert jobs[lane]["needs"] == "select", lane
         assert jobs[lane]["if"] == f"needs.select.outputs.{lane} == 'true'", lane
     for always in ("static", "decisions"):
@@ -156,6 +165,7 @@ def test_the_nightly_ring_runs_what_the_issue_names_and_not_the_live_tests() -> 
     assert "make verify-backup" in runs["backup"]
     assert "make verify-upgrade" in runs["upgrade"]
     assert "make timing" in runs["scale"]
+    assert "make web-smoke" in runs["web-smoke"]
     assert all("live" not in text for text in runs.values()), "the live tests stay monthly"
 
 

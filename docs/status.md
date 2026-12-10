@@ -26,6 +26,9 @@ Package F (DEC-0239) follows the beta: short reports, a fast web app, picture fi
 on a switch, conversation in Taktus and from a person's own agent, and the second tenant's
 template completed. The navigation shows every destination, none folded away (DEC-0242), and the
 sign-in stands alone, without the frame (DEC-0243).
+The web app's rework begins with stage 0, which restores what use cases already require under
+today's rights: a plan is the acts it carries, and data-protection requests are an
+administrator's, each act that cannot be undone asking for the account key again (ADR-0342).
 
 Each milestone keeps where it stands in a file of its own, so that two pull requests on
 different milestones never edit the same paragraph (#392):
