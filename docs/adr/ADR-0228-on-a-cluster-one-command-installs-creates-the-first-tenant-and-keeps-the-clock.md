@@ -1,6 +1,6 @@
 # ADR-0228 — On a cluster, one command installs, creates the first tenant and keeps the clock
 
-**Status:** accepted · builds on ADR-0136 §6 and ADR-0104 · serves UC-10.4 · issue #405
+**Status:** accepted · builds on ADR-0136 §6 and ADR-0104 · serves UC-10.4 · issue #405 · §2 amended 2026-12-05 (DEC-0245): the first person is owner and administrator, and the key is printed only where a person reads it
 
 ## Context
 
@@ -19,8 +19,12 @@ in a pod, and no clock ran.
    starts then. It waits for every deployment of the namespace to roll out.
 2. **The first tenant in a pod of the control plane.** It runs `taktusctl first start` in a
    running pod labelled `app.kubernetes.io/component=control-plane`, in its container
-   `taktusd`. That is the command `make start` runs, so a cluster's first tenant and its
-   administrator `idn_admin` are created the same way, once, and the key is printed once.
+   `taktusd`. That is the command `make start` runs, so a cluster's first tenant and its first
+   person `idn_admin` are created the same way, once, with the roles `owner` and
+   `administrator` and the grants of ADR-0136 §6. The command runs on the operator's
+   workstation and prints to the operator's terminal, never into a job's log. It asks for the
+   key and prints it once only where that output is a terminal, or where it is given
+   `--show-key`.
 3. **The same clock.** The clock is `deploy/docker/start.py`'s `wait_for_rehearsal`, loaded by
    the cluster's script, so both installs measure the same way: every five seconds
    `taktusctl first rehearsal` in the same pod, until the tenant's first rehearsal finished. The
@@ -56,3 +60,5 @@ in a pod, and no clock ran.
 - With the profile `ha` the first running pod of any role answers; each role holds the same
   command line.
 - The measurement with a person new to Taktus (NEED-0034) is that person's act, not this command's.
+- Where the operator sends the command's output to a file with `--show-key`, the key is in that
+  file. Without `--show-key` it is not.
