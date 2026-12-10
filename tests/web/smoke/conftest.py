@@ -4,7 +4,8 @@ The image is built from this checkout and started with its database under a comp
 its own, on a port of its own, so that no other instance on the machine is touched. It is seeded
 as a person installs one: `taktusctl first start` creates the tenant and its administrator; the
 administrator's role is granted `tenant.administer` on the command line; a second identity, a
-viewer with a role and no right, is added; and through the HTTP surface the administrator takes
+viewer with a role and no right, is added, and a third, a clerk whose roles an administrative
+plan changes (`test_key_sheets.py`); and through the HTTP surface the administrator takes
 the first process the gallery offers and rehearses it, which makes one run.
 
 The account keys are test values of this instance alone; they reach neither the output nor a
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from playwright.sync_api import Browser, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yml"
@@ -41,8 +43,10 @@ IMAGE = os.environ.get("TAKTUS_SMOKE_IMAGE", "taktus-smoke:local")
 machine runs."""
 ADMIN = "idn_admin"
 VIEWER = "idn_viewer"
+CLERK = "idn_clerk"
 ADMIN_ROLE = "administrator"
 VIEWER_ROLE = "viewer"
+CLERK_ROLE = "clerk"
 KEY = re.compile(r"(tka_[A-Za-z0-9_\-]+)")
 
 
@@ -140,6 +144,10 @@ def _seed(base: str) -> tuple[dict[str, str], dict[str, str]]:
         else _key(_taktusctl("identity", "key", VIEWER, "--tenant", tenant))
     )
     keys = {ADMIN: admin, VIEWER: viewer}
+    # The identity an administrative plan changes the roles of; its role is set back on every
+    # seed, so that a crawl reusing the volumes starts from the same roles.
+    _taktusctl("identity", "add", CLERK, "--role", CLERK_ROLE, "--tenant", tenant)
+    _taktusctl("identity", "roles", CLERK, "--role", CLERK_ROLE, "--tenant", tenant)
 
     gallery = _http("GET", f"{base}/gallery", admin)
     chosen = next(
@@ -187,6 +195,18 @@ def _ready(base: str, seconds: int) -> None:
             pass
         time.sleep(1)
     raise AssertionError(f"{base}/ready did not answer 200 within {seconds} s")
+
+
+@pytest.fixture(scope="session")
+def browser() -> Iterator[Browser]:
+    """One Chromium for every test of the lane: a second driver started beside the first would
+    find its loop running."""
+    with sync_playwright() as playwright:
+        launched = playwright.chromium.launch()
+        try:
+            yield launched
+        finally:
+            launched.close()
 
 
 @pytest.fixture(scope="session")

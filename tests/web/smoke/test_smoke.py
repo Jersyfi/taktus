@@ -20,10 +20,9 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Response, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Response
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from .conftest import ADMIN, ROOT, VIEWER, Instance
@@ -120,16 +119,6 @@ def test_every_route_of_the_web_app_is_crawled() -> None:
     found = {"/" if f == "/." else f for f in found}
     assert found == set(ROUTES), "a route of the app is missing from the crawl, or one is gone"
     assert len(ROUTES) == 49
-
-
-@pytest.fixture(scope="session")
-def browser() -> Iterator[Browser]:
-    with sync_playwright() as playwright:
-        launched = playwright.chromium.launch()
-        try:
-            yield launched
-        finally:
-            launched.close()
 
 
 def signed_in(browser: Browser, instance: Instance, who: str, width: str) -> BrowserContext:
