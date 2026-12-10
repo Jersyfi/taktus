@@ -15,6 +15,7 @@ from fakes.owner_channel import RecordingDeliveries
 
 from taktus.adapters.driven.connectors.pool import StaticConnectorPool
 from taktus.adapters.driven.memory import (
+    MemoryClaims,
     MemoryLedgerStore,
     MemoryObjectStore,
     MemoryPersistence,
@@ -629,6 +630,7 @@ class Services:
             self.persistence,
             self.clock,
             self.ids,
+            MemoryClaims(self.persistence),
         )
 
     @property

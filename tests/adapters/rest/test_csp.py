@@ -125,3 +125,29 @@ async def test_a_report_is_counted_by_kind_without_a_session(tmp_path: Path) -> 
         ("style-src-attr", "inline"): 2,
         ("img-src", "https://elsewhere.example"): 1,
     }, "the kind only: no path, no page, no reader"
+
+
+def test_a_report_cannot_invent_kinds_write_control_characters_or_flood_the_count() -> None:
+    """Anyone may send a report, so what one leaves is bounded: a directive the policy does not
+    name counts as `other`; where a resource came from loses its control characters and is cut
+    short; and beyond the reports read in a minute, one is counted as `dropped`, unread."""
+    invented = {"csp-report": {"effective-directive": "evil\nline", "blocked-uri": "inline"}}
+    assert csp.kinds_of(invented) == [("other", "inline")]
+    forged = {
+        "csp-report": {
+            "effective-directive": "img-src",
+            "blocked-uri": "https://a\r\nb.example\x00\u2028" + "x" * 500 + "/path",
+        }
+    }
+    [(directive, origin)] = csp.kinds_of(forged)
+    assert directive == "img-src"
+    assert len(origin) <= csp.ORIGIN_LIMIT
+    assert not any(ord(c) < 32 or c in "\x7f\u2028\u2029" for c in origin), origin
+
+    now = [0.0]
+    reports = csp.Reports(clock=lambda: now[0])
+    read = [reports.admitted() for _ in range(csp.PER_MINUTE + 5)]
+    assert read.count(True) == csp.PER_MINUTE
+    assert reports.counts[("dropped", "none")] == 5
+    now[0] = 61.0
+    assert reports.admitted(), "a new minute reads again"

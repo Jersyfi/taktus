@@ -241,6 +241,7 @@ from taktus.composition.levels import (
     RepositoryLevelRecords,
     VersionStatements,
     VersionVisibilities,
+    conversation_processes,
 )
 from taktus.composition.live import LiveHub, LiveOptions, Records, run_listener, state_of
 from taktus.composition.logging import configure, log_effective_configuration
@@ -552,6 +553,7 @@ class Wired:
             self.work,
             self.clock,
             self.ids,
+            PostgresClaims(self.persistence),
         )
 
     @property
@@ -884,9 +886,7 @@ async def wire(
                     visibilities=VersionVisibilities(
                         persistence,
                         PostgresRepository(persistence, ProcessVersion),
-                        alone=[settings.conversation_process]
-                        if settings.conversation_process
-                        else (),
+                        alone=conversation_processes(settings.conversation_process),
                     ),
                     guidance=CatalogGuidance(
                         skill_catalog, agent_catalog, shares=shares.shares, identities=identities

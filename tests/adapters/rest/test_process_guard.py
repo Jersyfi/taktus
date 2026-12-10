@@ -207,46 +207,71 @@ async def test_where_no_role_holds_a_right_of_a_process_the_acts_stay_open_as_re
     assert started.status_code == 201 and len(trials.started) == 1
 
 
-async def test_a_plan_describing_a_hidden_process_is_answered_as_absent(client: Client) -> None:
-    """`describes` names the process a commissioned plan proposes a version of (ADR-0290). One
-    the reader may not see is absent on opening, on setting the field and on commissioning: no
-    draft of that person proposes a version of it (UC-6.4 §2)."""
+async def test_a_plan_naming_a_hidden_process_opens_as_for_a_new_name_and_is_not_commissioned(
+    client: Client,
+) -> None:
+    """`describes` names the process a commissioned plan proposes a version of (ADR-0290), and
+    a name nobody holds yet opens a draft for a new process. A name the reader may not see opens
+    and sets the same way, so that the answer says nothing about it. Commissioning it is refused
+    as the proposals of that process are refused to the same person, and nothing is proposed or
+    run for it (UC-6.4 §2, NTC-0304)."""
     http, given, base = client
     await register(given, bundle("1"))
     seeing, blind = await two_teams(given)
-    said = {"said": "invoices are approved twice", "describes": "invoices"}
 
-    refused = await http.post(f"{base}/plans", json=said, headers=bearer(blind))
-    assert refused.status_code == 404, refused.text
-    assert refused.json()["detail"] == "no process 'invoices'"
-    assert (await http.get(f"{base}/plans", headers=bearer(blind))).json()["plans"] == []
+    def shape(answer: httpx.Response) -> tuple[int, list[str], list[str]]:
+        body = answer.json()
+        return answer.status_code, sorted(body), sorted(body["draft"])
 
-    opened = await http.post(f"{base}/plans", json={"said": "a plan"}, headers=bearer(blind))
-    assert opened.status_code == 201, opened.text
-    draft = opened.json()["draft"]["id"]
-    patched = await http.patch(
-        f"{base}/plans/{draft}", json={"fields": {"describes": "invoices"}}, headers=bearer(blind)
+    hidden = await http.post(
+        f"{base}/plans",
+        json={"said": "approve twice", "describes": "invoices"},
+        headers=bearer(blind),
     )
-    assert patched.status_code == 404 and patched.json()["detail"] == "no process 'invoices'"
-    shown = (await http.get(f"{base}/plans/{draft}?mode=expert", headers=bearer(blind))).json()
-    assert shown["draft"].get("describes") is None, "the field was not set"
-
-    mine = await http.post(f"{base}/plans", json=said, headers=bearer(seeing))
-    assert mine.status_code == 201, "the person who sees the process plans its next version"
-    new = await http.post(
-        f"{base}/plans", json={**said, "describes": "dunning"}, headers=bearer(blind)
+    unused = await http.post(
+        f"{base}/plans",
+        json={"said": "approve twice", "describes": "dunning"},
+        headers=bearer(blind),
     )
-    assert new.status_code == 201, "a process nobody has yet stays a new one to describe"
+    assert shape(hidden) == shape(unused) and hidden.status_code == 201, hidden.text
+    assert "invoices@" not in hidden.text, "nothing of the hidden process is shown"
+
+    plain = await http.post(f"{base}/plans", json={"said": "a plan"}, headers=bearer(blind))
+    draft = plain.json()["draft"]["id"]
+    patched = [
+        await http.patch(
+            f"{base}/plans/{draft}", json={"fields": {"describes": name}}, headers=bearer(blind)
+        )
+        for name in ("invoices", "dunning")
+    ]
+    assert [(p.status_code, p.json()["detail"]) for p in patched] == [
+        (400, "a plan draft has no field 'describes'")
+    ] * 2, "the expert mode sets no `describes`, for any name alike"
+
+    commissioned = await http.post(
+        f"{base}/plans/{hidden.json()['draft']['id']}/commission", json={}, headers=bearer(blind)
+    )
+    proposals = await http.post(
+        f"{base}/processes/invoices/proposals", json={"bundle": bundle("2")}, headers=bearer(blind)
+    )
+    assert commissioned.status_code == proposals.status_code == 404, commissioned.text
+    assert commissioned.json()["detail"] == proposals.json()["detail"] == "no process 'invoices'"
+    listed = await http.get(f"{base}/processes/invoices/proposals", headers=bearer(seeing))
+    assert listed.json()["proposals"] == [], "nothing was proposed for the hidden process"
 
     # The structure moves the process out of the planner's sight before the commissioning.
+    mine = await http.post(
+        f"{base}/plans",
+        json={"said": "approve twice", "describes": "invoices"},
+        headers=bearer(seeing),
+    )
     structure = given.identity.structure
     assert structure is not None
     await structure.place(TENANT, PlacedKind.PROCESS, "invoices", "sales", by="idn_admin")
-    commissioned = await http.post(
+    moved = await http.post(
         f"{base}/plans/{mine.json()['draft']['id']}/commission", json={}, headers=bearer(seeing)
     )
-    assert commissioned.status_code == 404, commissioned.text
-    assert commissioned.json()["detail"] == "no process 'invoices'"
+    assert moved.status_code == 404 and moved.json()["detail"] == "no process 'invoices'"
 
 
 class HiddenTrials(Trials):

@@ -194,10 +194,6 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
-        if body.describes is not None and (hidden := hidden_process(who, body.describes)):
-            # A process the reader may not see is absent here as on every route (UC-6.4 §2):
-            # no draft proposes a version of it.
-            return hidden
         try:
             draft = await services.planning.open(
                 who.tenant,
@@ -267,9 +263,6 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
-        named = body.fields.get("describes")
-        if isinstance(named, str) and (hidden := hidden_process(who, named)):
-            return hidden
         try:
             draft = await services.planning.set(who.tenant, who.identity, draft_id, body.fields)
         except (PlanningError, ValueError, ValidationError) as error:
@@ -319,7 +312,10 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         except PlanningError as error:
             return refusal(error)
         if described is not None and (hidden := hidden_process(who, described)):
-            # The structure may have moved the process out of the reader's sight since.
+            # A draft may name any process, as one that does not exist yet (ADR-0290): opening
+            # and setting it answer alike for every name. Commissioning one that names a
+            # process the reader may not see is refused as the proposals of that process are,
+            # and nothing is proposed, run or created for it (UC-6.4 §2, NTC-0304).
             return hidden
         try:
             part = await services.planning.carried_act(who.tenant, who.identity, draft_id)

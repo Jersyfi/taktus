@@ -195,6 +195,7 @@ from taktus.composition.levels import (
     RepositoryLevelRecords,
     VersionStatements,
     VersionVisibilities,
+    conversation_processes,
 )
 from taktus.composition.loopback import Loopback, Pools
 from taktus.composition.maturation import InstanceMaturation, RepositoryScores, maturation_wiring
@@ -517,7 +518,13 @@ class LocalWiring:
                     statements=VersionStatements(
                         stores.work, stores.of(ProcessVersion), CorrectionRates(ledger, stores.work)
                     ),
-                    visibilities=VersionVisibilities(stores.work, stores.of(ProcessVersion)),
+                    visibilities=VersionVisibilities(
+                        stores.work,
+                        stores.of(ProcessVersion),
+                        alone=conversation_processes(
+                            self._configuration.get("conversation.process")
+                        ),
+                    ),
                     org_units=org_units,
                     steering=stores.of(RunSteering),
                     shares=shares,

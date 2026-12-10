@@ -110,20 +110,29 @@ changed after the check was asked no longer matches it.
 
 ## Consequences
 
-- An administrator's assistant and chat no longer change roles or rights. The web app does,
-  with the key.
+- An administrator's assistant and chat no longer commission a plan that changes roles or
+  rights. Such a plan is commissioned in the web app, with a fresh proof of the account key.
 - A person without `tenant.administer` sees no data-protection request. Who handles them is set
   by granting that right to a role.
 - The web app's pages for plans and data protection show a sheet for the key. Its look is that
   of the pages around it.
-- A rolling upgrade serves old and new code side by side for a while. An old instance answers
-  the export in the act's answer until it is replaced.
+- No old and new code serve side by side: migration 0114 takes every replica of the previous
+  release out of readiness, and nothing answers until the first replica of this release is
+  ready (ADR-0339, the upgrading guide). No old instance hands out an export in an act's
+  answer after the upgrade began.
 
 ## Where this promise ends
 
-- **The key proves the key, not the person.** Whoever holds both the session and the key
-  passes the check. The check stops a stolen session, not a stolen key. Passkeys close that
-  gap later.
+- **The check binds two acts to a fresh proof of the key, and nothing more.** Commissioning
+  a plan that carries an administrative act and carrying out a data-protection request each
+  need the account key entered again. A session alone does not settle them. The check does not
+  bound what a person holding an administrator's session may do through the other
+  administrative acts of the web app, which are settled by the session as before; decisions of the
+  next stage settle those. Nor does it tell the person from whoever
+  else holds their key: whoever holds the key passes. Passkeys close that later.
+- **A key issued after a session began does not settle a check asked in it.** A new key for an
+  identity ends every session exchanged for the one before (ADR-0119), so the session that
+  asked the check no longer proves anyone.
 - **Wrong keys are counted per check.** Three wrong keys close one check; a person may ask a new
   one. A limit per source across checks comes with the credential index's attempt limiter.
 - **A plan's carried act is read from the draft as registered.** An act the inventory adds later

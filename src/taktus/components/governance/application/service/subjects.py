@@ -9,8 +9,10 @@ entry naming the request and who acted, never the subject (ADR-0006).
 
 Carrying a request out records the carrier's statement that they checked who asked as an entry
 of its own (`subject.identity_checked`), beside the entry of what was done. An erasure carried
-out keeps the subject only as its digest (`subject_digest`): the identifier of a person who
-asked to be erased is read by nobody afterwards (ADR-0342 §3). An export is handed to the
+out keeps the subject only as its digest (`subject_digest`): the request no longer shows
+the identifier of a person who asked to be erased. Whoever already suspects an identifier can
+confirm it by computing its digest; the digest hides who asked only from a reader who does not
+(ADR-0342 §3). An export is handed to the
 caller and stored nowhere; `export_again` makes the same document again, from the same holdings
 and the same moment, and hands it out only where its digest is the one recorded (ADR-0176 §5).
 """

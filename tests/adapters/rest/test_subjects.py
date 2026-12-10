@@ -33,6 +33,9 @@ from taktus.components.identity.domain.model import Right
 from taktus.composition.subjects import RunHoldings
 
 from .conftest import OTHER, TENANT, Services, a_run
+from .test_session import SAME_ORIGIN, browser
+
+__all__ = ["browser"]
 
 type Client = tuple[httpx.AsyncClient, Services, str]
 
@@ -376,3 +379,31 @@ async def test_the_evidence_is_read_for_the_caller_s_tenant(client: Client) -> N
     read = await http.get(f"{base}/evidence", headers=bearer(key))
     assert read.status_code == 200, read.text
     assert read.json() == {"tenant": TENANT, "legally_reviewed": False, "processing": []}
+
+
+async def test_a_key_issued_after_the_session_began_settles_no_check_asked_in_it(
+    browser: Client,
+) -> None:
+    """ADR-0342 §2 and ADR-0119: a browser session holds only while the key it was exchanged
+    for is the identity's key. A key issued after the session began ends the session, so a
+    check asked through it is settled neither with the new key nor with the old one."""
+    http, given, base = browser
+    wire(given)
+    key = await administrator(given)
+    signed = await http.post(f"{base}/session", headers=bearer(key))
+    assert signed.status_code == 201, signed.text
+    request = await prepared(http, base, key, "access", "cust-1")
+    path = f"{base}/subjects/requests/{request}/confirm"
+    asked = await http.post(path, json={"identity_checked": True}, headers=SAME_ORIGIN)
+    assert asked.status_code == 428, asked.text
+    check = asked.json()["check"]["id"]
+
+    fresh = await given.identities.issue_key(TENANT, "idn_dpo")
+    for entered in (fresh, key):
+        refused = await http.post(
+            path,
+            json={"identity_checked": True, "check": check, "key": entered},
+            headers=SAME_ORIGIN,
+        )
+        assert refused.status_code == 401, refused.text
+    assert await state_of(given, request) == "prepared", "nothing was carried out"

@@ -12,7 +12,11 @@ that a page and its policy never disagree unnoticed.
 The report route keeps a count per kind of report — the directive, and where the refused
 resource came from, without its path — and logs a kind the first time it is met. It keeps no
 report's text, no address of a page and nothing of the reader: a report is sent without the
-reader's session, and anyone can send one.
+reader's session, and anyone can send one. So what it keeps is bounded: a directive is one of
+the policy's directive names, and any other word counts as `other`; where a resource came from
+loses every control character and is cut to `ORIGIN_LIMIT` characters; at most `KINDS_LIMIT`
+kinds are kept apart; and beyond `PER_MINUTE` reports in a minute, a report is counted as
+`dropped` and not read.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ import base64
 import hashlib
 import json
 import re
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -41,6 +46,41 @@ REPORT_LIMIT = 64 * 1024
 KINDS_LIMIT = 256
 """The most kinds of report kept apart; every further one counts as `other`."""
 REPORT_TYPES = ("application/csp-report", "application/reports+json", "application/json")
+ORIGIN_LIMIT = 128
+"""The most characters of where a refused resource came from that are kept."""
+PER_MINUTE = 600
+"""The most reports this process reads in a minute; every further one counts as `dropped`."""
+DIRECTIVES = frozenset(
+    {
+        "base-uri",
+        "child-src",
+        "connect-src",
+        "default-src",
+        "fenced-frame-src",
+        "font-src",
+        "form-action",
+        "frame-ancestors",
+        "frame-src",
+        "img-src",
+        "manifest-src",
+        "media-src",
+        "object-src",
+        "prefetch-src",
+        "require-trusted-types-for",
+        "sandbox",
+        "script-src",
+        "script-src-attr",
+        "script-src-elem",
+        "style-src",
+        "style-src-attr",
+        "style-src-elem",
+        "trusted-types",
+        "upgrade-insecure-requests",
+        "worker-src",
+    }
+)
+"""The directive names a report may name; any other is counted as `other`."""
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\s]+")
 
 _INLINE_SCRIPT = re.compile(
     r"<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script\s*>", re.IGNORECASE | re.DOTALL
@@ -122,15 +162,23 @@ def policy(base: str, found: dict[str, list[str]]) -> str:
 
 def _origin(blocked: object) -> str:
     """Where a refused resource came from, without its path: `inline`, `eval`, a scheme, or a
-    scheme and host."""
+    scheme and host; without control characters, and at most `ORIGIN_LIMIT` long."""
     if not isinstance(blocked, str) or not blocked:
         return "none"
     if blocked in ("inline", "eval", "self", "wasm-eval", "trusted-types-policy"):
         return blocked
-    parts = urlsplit(blocked)
-    if parts.netloc:
-        return f"{parts.scheme}://{parts.netloc}"
-    return parts.scheme or "other"
+    try:
+        parts = urlsplit(_CONTROL.sub("", blocked))
+        found = f"{parts.scheme}://{parts.netloc}" if parts.netloc else parts.scheme
+    except ValueError:
+        return "other"
+    return _CONTROL.sub("", found)[:ORIGIN_LIMIT] or "other"
+
+
+def _directive(named: object) -> str:
+    """One of the policy's directive names, or `other`."""
+    word = str(named).split(" ")[0].strip().lower()
+    return word if word in DIRECTIVES else "other"
 
 
 def kinds_of(body: Any) -> list[tuple[str, str]]:
@@ -150,15 +198,30 @@ def kinds_of(body: Any) -> list[tuple[str, str]]:
         directive = one.get("effective-directive") or one.get("effectiveDirective")
         directive = directive or one.get("violated-directive") or "unknown"
         blocked = one.get("blocked-uri") or one.get("blockedURL")
-        kinds.append((str(directive).split(" ")[0][:64], _origin(blocked)))
+        kinds.append((_directive(directive), _origin(blocked)))
     return kinds
 
 
 class Reports:
     """How many reports of each kind this process received since it started."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Any = time.monotonic) -> None:
         self.counts: Counter[tuple[str, str]] = Counter()
+        self._clock = clock
+        self._minute = clock()
+        self._read = 0
+
+    def admitted(self) -> bool:
+        """Whether one more report is read in this minute; one that is not counts as
+        `dropped`."""
+        now = self._clock()
+        if now - self._minute >= 60:
+            self._minute, self._read = now, 0
+        self._read += 1
+        if self._read > PER_MINUTE:
+            self.counts[("dropped", "none")] += 1
+            return False
+        return True
 
     def count(self, kind: tuple[str, str]) -> None:
         if kind not in self.counts and len(self.counts) >= KINDS_LIMIT:
@@ -177,6 +240,8 @@ def mount(app: FastAPI, base: str, directory: Path) -> str:
         kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if kind not in REPORT_TYPES:
             return Response(status_code=415)
+        if not reports.admitted():
+            return Response(status_code=204)
         body = b""
         async for chunk in request.stream():
             body += chunk

@@ -27,6 +27,7 @@ from typing import Any
 import yaml
 
 from taktus.adapters.driven.clock import SystemClock, SystemIdentifiers, SystemRandomness
+from taktus.adapters.driven.configuration import EnvironmentConfiguration
 from taktus.adapters.driven.memory import (
     MemoryBackupLog,
     MemoryCredentialIndex,
@@ -70,7 +71,11 @@ from taktus.components.run.application.service import EngineOptions, RunEngine, 
 from taktus.components.run.domain.model import Cause, Run, RunState, StepState
 from taktus.components.run.domain.service.replay import RecordedEnd, RecordedStep, differences
 from taktus.composition.decisions import decision_wiring
-from taktus.composition.levels import VersionStatements, VersionVisibilities
+from taktus.composition.levels import (
+    VersionStatements,
+    VersionVisibilities,
+    conversation_processes,
+)
 from taktus.composition.local import Stores
 from taktus.ports.model import PriceTable
 from taktus.ports.persistence import Repository, Stored
@@ -231,7 +236,11 @@ async def replay(bundle: Mapping[str, Any] | Path, directory: Path, store: Store
         decisions=decisions.requests,
         replay=ReplayPools(recording, directory),
         statements=VersionStatements(store.work, store.of(ProcessVersion)),
-        visibilities=VersionVisibilities(store.work, store.of(ProcessVersion)),
+        visibilities=VersionVisibilities(
+            store.work,
+            store.of(ProcessVersion),
+            alone=conversation_processes(EnvironmentConfiguration().get("conversation.process")),
+        ),
     )
     command = Command(
         id=ids.new("cmd"),

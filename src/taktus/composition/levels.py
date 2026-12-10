@@ -517,6 +517,17 @@ class VersionStatements:
             return None
 
 
+SHIPPED_CONVERSATION = "s09-conversation-turn"
+"""The identifier of the conversation process the repository ships (S-09)."""
+
+
+def conversation_processes(named: str | None) -> tuple[str, ...]:
+    """The processes every run of which is a turn of one person's conversation: the shipped
+    S-09 and the one the operator names (`TAKTUS_CONVERSATION_PROCESS`), whatever their
+    versions declare (ADR-0339 §6). Every composition that builds a run engine asks this."""
+    return tuple(sorted({SHIPPED_CONVERSATION, *((named,) if named else ())}))
+
+
 class VersionVisibilities:
     """`run.ports.Visibilities` over the process's versions: who reads the runs of a version,
     which a run copies when it is created (ADR-0339).

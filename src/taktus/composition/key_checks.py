@@ -25,7 +25,7 @@ from taktus.components.reporting.domain.model import PendingAct
 from taktus.ports.clock import Clock, Identifiers
 from taktus.ports.identity import Resolution
 from taktus.ports.ledger import Fact, Ledger
-from taktus.ports.persistence import Repository, UnitOfWork
+from taktus.ports.persistence import Claims, Repository, UnitOfWork
 from taktus.shared.v1 import LedgerRefs
 
 RECHECKED = "key.rechecked"
@@ -55,7 +55,9 @@ class PendingKeyChecks:
         work: UnitOfWork,
         clock: Clock,
         ids: Identifiers,
+        claims: Claims,
     ) -> None:
+        self._claims = claims
         self._pending = pending
         self._keys = keys
         self._ledger = ledger
@@ -91,39 +93,54 @@ class PendingKeyChecks:
         arguments: Mapping[str, Any],
     ) -> None:
         wanted = digest_of(arguments)
-        now = self._clock.now()
-        async with self._work.transaction(who.tenant):
-            found = await self._pending.get(who.tenant, check)
-        if (
-            found is None
-            or found.kind != "key_check"
-            or found.by != who.identity
-            or found.operation != operation
-            or found.digest is None
-            or not hmac.compare_digest(found.digest, wanted)
-        ):
-            raise CheckRefused("unknown", f"no key check {check!r} of yours for this act")
-        if found.state != "awaiting":
-            raise CheckRefused("ended", "this check was used or closed; start the act again")
-        if now - found.asked_at > CHECK_VALID:
-            await self._moved(who, found, "dropped", "ended")
-            raise CheckRefused("ended", "this check ended after five minutes; start the act again")
+        # The key is compared first, outside the act's transaction: the identity component reads
+        # in transactions of its own. What it proves is used only under the claim below.
         proved = await self._keys.authenticate(key)
-        if proved is None or (proved.tenant, proved.identity) != (who.tenant, who.identity):
-            tries = found.attempts + 1
-            closed = tries >= TRIES
-            await self._moved(
-                who,
-                found.model_copy(update={"attempts": tries}),
-                "dropped" if closed else "awaiting",
-                "closed" if closed else "wrong_key",
-            )
-            if closed:
-                raise CheckRefused(
-                    "closed", "a third wrong key closed this check; nothing was done"
+        mine = proved is not None and (proved.tenant, proved.identity) == (who.tenant, who.identity)
+        refused: CheckRefused | None = None
+        async with self._work.transaction(who.tenant):
+            # One settlement at a time per check: a second one waits, then reads what the first
+            # wrote (ADR-0298). Two right keys settle one act once; twenty wrong keys count to
+            # three and no further.
+            await self._claims.hold(who.tenant, f"pending_act/{check}")
+            now = self._clock.now()
+            found = await self._pending.get(who.tenant, check)
+            if (
+                found is None
+                or found.kind != "key_check"
+                or found.by != who.identity
+                or found.operation != operation
+                or found.digest is None
+                or not hmac.compare_digest(found.digest, wanted)
+            ):
+                refused = CheckRefused("unknown", f"no key check {check!r} of yours for this act")
+            elif found.state != "awaiting":
+                refused = CheckRefused(
+                    "ended", "this check was used or closed; start the act again"
                 )
-            raise CheckRefused("wrong_key", "This key is not yours. Nothing was done.")
-        await self._moved(who, found, "done", "confirmed")
+            elif now - found.asked_at > CHECK_VALID:
+                await self._moved(who, found, "dropped", "ended")
+                refused = CheckRefused(
+                    "ended", "this check ended after five minutes; start the act again"
+                )
+            elif not mine:
+                tries = found.attempts + 1
+                closed = tries >= TRIES
+                await self._moved(
+                    who,
+                    found.model_copy(update={"attempts": tries}),
+                    "dropped" if closed else "awaiting",
+                    "closed" if closed else "wrong_key",
+                )
+                refused = (
+                    CheckRefused("closed", "a third wrong key closed this check; nothing was done")
+                    if closed
+                    else CheckRefused("wrong_key", "This key is not yours. Nothing was done.")
+                )
+            else:
+                await self._moved(who, found, "done", "confirmed")
+        if refused is not None:
+            raise refused
 
     async def offer(
         self, who: Resolution, operation: str, target: str, digest: str, made_at: datetime
@@ -143,8 +160,11 @@ class PendingKeyChecks:
         return _download(offered)
 
     async def take(self, who: Resolution, download: str, operation: str, target: str) -> Download:
-        now = self._clock.now()
+        refused: CheckRefused | None = None
         async with self._work.transaction(who.tenant):
+            # One fetch at a time per download: a second waits, then finds it fetched.
+            await self._claims.hold(who.tenant, f"pending_act/{download}")
+            now = self._clock.now()
             found = await self._pending.get(who.tenant, download)
             if (
                 found is None
@@ -153,26 +173,29 @@ class PendingKeyChecks:
                 or found.operation != operation
                 or found.target != target
             ):
-                raise CheckRefused("unknown", f"no download {download!r} of yours")
-            if found.state != "awaiting" or now - found.asked_at > DOWNLOAD_VALID:
-                raise CheckRefused(
+                refused = CheckRefused("unknown", f"no download {download!r} of yours")
+            elif found.state != "awaiting" or now - found.asked_at > DOWNLOAD_VALID:
+                refused = CheckRefused(
                     "ended", "this download was fetched or ended after fifteen minutes"
                 )
-            await self._pending.put(who.tenant, found.model_copy(update={"state": "done"}))
+            else:
+                await self._pending.put(who.tenant, found.model_copy(update={"state": "done"}))
+        if refused is not None or found is None:
+            raise refused or CheckRefused("unknown", f"no download {download!r} of yours")
         return _download(found)
 
     async def _moved(self, who: Resolution, check: PendingAct, state: str, outcome: str) -> None:
-        async with self._work.transaction(who.tenant):
-            await self._pending.put(who.tenant, check.model_copy(update={"state": state}))
-            await self._ledger.record(
-                who.tenant,
-                Fact(
-                    kind=RECHECKED,
-                    refs=LedgerRefs(tenant=who.tenant, actor=who.identity, action=check.operation),
-                    outcome=outcome,
-                    content_digest=check.digest,
-                ),
-            )
+        """Inside the open transaction: the act's new state and its ledger entry, together."""
+        await self._pending.put(who.tenant, check.model_copy(update={"state": state}))
+        await self._ledger.record(
+            who.tenant,
+            Fact(
+                kind=RECHECKED,
+                refs=LedgerRefs(tenant=who.tenant, actor=who.identity, action=check.operation),
+                outcome=outcome,
+                content_digest=check.digest,
+            ),
+        )
 
 
 def _download(act: PendingAct) -> Download:

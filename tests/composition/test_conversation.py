@@ -58,7 +58,11 @@ from taktus.components.run.domain.model import Run, RunState
 from taktus.composition.agent_surface import AgentSurface
 from taktus.composition.building import BuildActs
 from taktus.composition.conversation import ConversationActs, ConversationInChat
-from taktus.composition.levels import RepositoryLevelRecords, VersionVisibilities
+from taktus.composition.levels import (
+    RepositoryLevelRecords,
+    VersionVisibilities,
+    conversation_processes,
+)
 from taktus.composition.owner_channel import OwnerAnswers
 from taktus.composition.workspace import workspace_of
 from taktus.ports.connector import Intake, IntakeIntent, IntakeReplyTo, Sender, SenderKind
@@ -315,6 +319,26 @@ async def test_without_the_rule_a_version_1_turn_would_be_read_by_others() -> No
     world = await World().setup(s09=version_1)
     run, _ = await world.turn("hello", answer("Hello."))
     assert run.visibility == "process"
+
+
+def test_every_run_engine_is_told_the_conversation_processes() -> None:
+    """ADR-0339 §6 holds in every composition that builds a run engine — the daemon, the
+    command line's local wiring and a replay — not only in the daemon: each passes `alone`,
+    from the processes `conversation_processes` names, and those include the shipped S-09."""
+    assert conversation_processes(None) == ("s09-conversation-turn",)
+    assert conversation_processes("talk") == ("s09-conversation-turn", "talk")
+    sites = []
+    for path in sorted((ROOT / "src" / "taktus").rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        start = 0
+        while (at := text.find("VersionVisibilities(", start)) >= 0:
+            start = at + 1
+            if text[at - 6 : at] == "class ":
+                continue
+            call = text[at : at + 400]
+            sites.append((path.name, "alone=conversation_processes(" in call))
+    assert {name for name, _ in sites} == {"daemon.py", "local.py", "replay.py"}, sites
+    assert all(told for _, told in sites), sites
 
 
 class _NoSecrets:

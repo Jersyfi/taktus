@@ -19,7 +19,8 @@ What this changes: data, no column.
   ledger keeps the entry of the answer as it was.
 
 **The first change cannot be reversed.** The identifier of a person who asked to be erased is
-not kept anywhere after it, by design: nobody reads afterwards who asked. `downgrade` changes
+not kept in the request after it, by design; whoever already suspects an identifier can confirm
+it by computing its digest (ADR-0342, "Where this promise ends"). `downgrade` changes
 nothing and says so. A backup taken before the upgrade still holds the identifiers; restoring
 one brings them back, and this migration replaces them again
 (docs/guides/administration/upgrading.md). The second is not reversed either: the previous
