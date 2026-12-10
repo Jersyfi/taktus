@@ -4,8 +4,8 @@ title: Asking for status and steering
 component: command
 epic: E1
 serves: [P7, P10]
-state: verified
-version: 0.5.0
+state: building
+version: 1.0.0
 tests: [tests/composition/test_steering_in_channel.py::test_the_same_question_through_two_channels_is_answered_in_each_from_the_ledger, tests/components/run/test_pause_and_cancel.py::test_what_runs_is_folded_from_the_ledger_and_a_finished_run_leaves_it, tests/composition/test_steering_in_channel.py::test_a_pause_is_acknowledged_at_once_and_confirmed_when_it_took_effect, tests/components/run/test_pause_and_cancel.py::test_a_pause_asked_mid_step_lands_at_the_next_boundary_and_the_run_resumes_there, tests/components/run/test_pause_and_cancel.py::test_a_cancelled_run_halts_at_its_boundary_and_never_resumes, tests/composition/test_steering_in_channel.py::test_only_an_identity_with_the_right_may_steer_and_a_refusal_names_it]
 adrs: {ADR-0005: 0ea928e2016b, ADR-0236: bb3d34c270e9}
 supersedes: null
@@ -15,9 +15,9 @@ supersedes: null
 
 ## 1. What must be achieved
 
-A person asks "what are you working on?" through any channel and gets an answer there. What runs
-can be seen, paused and cancelled through any channel, and a change takes effect as soon as the
-work allows without losing what was done.
+A person asks "what are you working on?" through any channel and gets an answer there. What runs can
+be seen, paused, resumed and cancelled through any channel, a person's own assistant included, and a
+change takes effect as soon as the work allows without losing what was done.
 
 ## 2. How it is verified
 
@@ -26,13 +26,13 @@ work allows without losing what was done.
   step, its state, since when, and what it waits for.
 - The answer is drawn from the ledger, not from a second record of state, so that it cannot differ
   from what the ledger says.
-- A pause or a cancellation through any channel is recorded with the identity that asked. It takes
-  effect at the next step boundary; the running step may finish up to its hard ceiling (ADR-0005).
-  The answer says at once that the request was received and when it will take effect, and a second
-  message says when it did.
+- A pause, a resume or a cancellation through any channel is recorded with the identity that asked
+  and the credential it used. It takes effect at the next step boundary; the running step may finish
+  up to its hard ceiling (ADR-0005). The answer says at once that the request was received and when
+  it will take effect, and a second message says when it did.
 - A paused run resumes at its boundary with nothing duplicated. A cancelled run never resumes.
-- Only an identity with the right to steer a run can pause or cancel it. A refusal names the right
-  that was missing (UC-7.3).
+- The person who started a run, or an identity with the right to steer others' runs, can pause,
+  resume or cancel it. A refusal names the right that was missing and who holds it (UC-7.3).
 
 ## 3. Where the boundary lies
 
@@ -69,3 +69,6 @@ Built by ADR-0236, and shown by the named tests:
   asked.
 
 Resuming a paused run from a chat is not built; a person resumes it with `taktusctl resume`.
+
+The sentences of sections 1 to 3 that DEC-0253 and DEC-0254 changed on 2026-12-10 are not built yet;
+they are built in the web-app rework, before `1.0.0` (DEC-0260).

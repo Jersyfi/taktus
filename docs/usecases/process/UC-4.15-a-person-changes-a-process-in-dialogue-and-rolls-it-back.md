@@ -4,8 +4,8 @@ title: A person changes a process in dialogue, and rolls it back
 component: process
 epic: E4
 serves: [P1, P2, P6, P10, P13]
-state: built
-version: 0.3.0
+state: building
+version: 1.0.0
 tests: [tests/components/process/test_proposals.py::test_a_changed_bundle_becomes_a_proposal_and_nothing_is_registered, tests/components/process/test_proposals.py::test_the_difference_names_every_step_added_removed_or_changed, tests/components/process/test_proposals.py::test_a_bundle_that_would_not_register_gives_the_findings_and_no_proposal, tests/components/process/test_proposals.py::test_a_proposal_never_writes_over_a_registered_version, tests/composition/test_change_in_dialogue.py::test_a_request_in_words_becomes_a_proposal_and_nothing_is_registered, tests/composition/test_change_in_dialogue.py::test_an_answer_that_would_not_register_leaves_no_proposal_and_goes_to_a_person, tests/composition/test_proposals.py::test_a_rehearsal_runs_the_proposal_as_no_version_and_acts_on_nothing_outside, tests/composition/test_proposals.py::test_only_a_proposal_whose_rehearsal_finished_is_commissioned, tests/composition/test_proposals.py::test_a_proposal_against_a_version_no_longer_active_is_not_commissioned, tests/composition/test_proposals.py::test_a_rollback_registers_an_earlier_version_again_and_deletes_nothing, tests/composition/test_proposals.py::test_a_change_asked_in_words_starts_s07_for_the_person, tests/components/process/test_bundle_round_trip.py::test_a_version_written_back_registers_as_itself_under_a_new_name, tests/composition/test_change_in_channel.py::test_a_change_in_words_starts_s07_for_the_owner_and_links_the_page, tests/composition/test_change_in_channel.py::test_a_commissioning_is_read_back_and_takes_effect_only_on_yes, tests/composition/test_change_in_channel.py::test_anyone_the_owner_did_not_name_is_refused_and_another_address_is_not_read, tests/adapters/rest/test_proposals.py::test_another_tenants_process_or_none_is_answered_alike_and_a_key_is_needed, tests/composition/test_proposals.py::test_a_version_rolled_back_keeps_its_caps_on_open_work_and_needs_no_approval, tests/adapters/rest/test_proposals.py::test_commission_and_rollback_act_for_the_key_s_identity]
 adrs: {ADR-0008: e6a4e033abd4, ADR-0011: f25413d512b9, ADR-0026: ccc4bd1f5423, ADR-0030: 232318604b2d, ADR-0091: ca83e9f5bb5f}
 supersedes: null
@@ -39,18 +39,18 @@ again with one act.
   and why.
 - **Commissioning is the person's explicit act.** Only commissioning registers the proposal, as a
   new version that becomes the active one. The act is recorded in the ledger with the version and
-  the identity that commissioned it. A free-text answer in the chat is read back and confirmed
-  before it counts (ADR-0008). A proposal changed after it was rehearsed is rehearsed again before
-  it can be commissioned.
+  the identity that commissioned it. Commissioning is done in the web app; a free-text answer in the
+  chat that asks for it is read back and the commissioning is offered as a link (ADR-0008). A
+  proposal changed after it was rehearsed is rehearsed again before it can be commissioned.
 - **What registration guards stays guarded.** A proposal that raises the autonomy level needs the
   approval that registration asks for any raise (ADR-0026). Commissioning skips no check a
   version written by hand passes.
 - **Rolling back is one act.** A person names an earlier version, and its content becomes current
   again as a new version. The version it replaces stays registered and unchanged. A run under way
   finishes on the version it started on. Nothing is deleted.
-- **The same from the web app and from the chat.** The same request gives the same kind of
-  proposal in either. A proposal made in one can be commissioned or discarded in the other. A
-  rollback made in one is visible in the other.
+- **The same from the web app and from the chat.** The same request gives the same kind of proposal
+  in either. A proposal made in one can be rehearsed in either and is commissioned or discarded in
+  the web app. A rollback made in one is visible in the other.
 - **Only who may.** A request, a commissioning and a rollback are taken only from an identity the
   tenant knows and that may register versions of the process. Anyone else is answered as for a
   process that does not exist.
@@ -102,3 +102,6 @@ Built by ADR-0091 (#294 to #299). By the named tests:
 
 Not yet: a proposal shown as a drawing in the web app; the difference is shown in words, because a
 proposal is not a level and `reporting` hands no glyph for it.
+
+The sentences of sections 1 to 3 that DEC-0262 changed on 2026-12-10 are not built yet; they are
+built in the web-app rework, before `1.0.0` (DEC-0260).

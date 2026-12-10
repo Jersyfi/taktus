@@ -4,8 +4,8 @@ title: Emergency stop
 component: governance
 epic: E7
 serves: [P10, P12]
-state: verified
-version: 0.5.0
+state: building
+version: 1.0.0
 tests: [tests/components/run/test_engine.py::test_a_stop_mid_step_lands_on_the_worker_s_boundary_and_resume_duplicates_nothing, tests/components/run/test_engine.py::test_a_stop_requested_between_steps_takes_effect_at_the_next_boundary, tests/components/run/test_adapter_stop.py::test_a_stop_of_one_worker_halts_every_run_it_serves_and_the_others_go_on, tests/components/run/test_adapter_stop.py::test_a_held_stop_hands_no_step_to_its_adapter_until_it_is_lifted, tests/components/run/test_adapter_stop.py::test_a_stop_that_found_no_run_is_confirmed_and_says_so, tests/components/run/test_adapter_stop.py::test_a_stop_of_an_adapter_no_step_is_halted_at_is_refused, tests/components/run/test_runner.py::test_a_stop_of_an_adapter_reaches_the_runner_at_its_renewal_and_others_go_on, tests/components/run/test_adapter_stop_calls.py::test_a_stop_of_one_connector_halts_the_runs_that_would_call_it_and_others_go_on, tests/components/run/test_adapter_stop_calls.py::test_a_wait_on_a_stopped_connector_stops_between_two_checks_and_resumes_its_count, tests/components/run/test_adapter_stop_calls.py::test_a_stop_of_one_model_halts_every_run_that_would_ask_it_and_the_others_go_on, tests/components/run/test_adapter_stop_calls.py::test_a_step_whose_chain_moves_to_a_stopped_model_halts_there, tests/components/run/test_adapter_stop_calls.py::test_a_stop_may_name_every_configured_worker_connector_and_model, tests/components/run/test_open_work.py::test_a_stopped_connector_is_not_called_for_a_count_and_the_run_waits, tests/governance/test_result_defects.py::test_each_criterion_on_its_own_triggers_what_the_shipped_rule_says, tests/governance/test_result_defects.py::test_a_criterion_may_be_added_and_a_threshold_changed, tests/governance/test_result_defects.py::test_a_configuration_that_empties_the_set_is_refused, tests/components/run/test_scoped_stop.py::test_a_stop_of_a_process_halts_its_run_at_the_worker_s_boundary_and_others_go_on, tests/components/run/test_scoped_stop.py::test_a_held_stop_of_a_process_hands_no_step_on_until_a_person_lifts_it, tests/components/run/test_scoped_stop.py::test_a_person_stops_the_tenant_at_every_level_without_a_reason, tests/components/run/test_scoped_stop.py::test_a_stop_of_the_instance_is_a_stop_of_each_tenant_it_serves, tests/components/run/test_scoped_stop.py::test_a_rule_s_stop_names_the_rule_and_the_incident_and_no_person, tests/governance/test_result_defects.py::test_a_rule_that_decides_stop_stops_the_process_and_records_the_rule_and_the_facts, tests/governance/test_result_defects.py::test_a_verdict_short_of_stop_stops_nothing, tests/components/governance/test_stop_incident.py::test_a_person_s_stop_that_holds_raises_one_incident_with_a_situation_package, tests/components/governance/test_stop_incident.py::test_a_stop_that_found_no_run_is_followed_by_an_incident_too_to_the_configured_role, tests/components/governance/test_stop_incident.py::test_a_rule_s_stop_raises_no_second_incident, tests/integration/test_tenant_domains_command.py::test_a_person_s_stop_is_followed_by_an_incident_and_its_situation_package]
 adrs: {ADR-0004: ffdb1f1537f5, ADR-0005: 0ea928e2016b, ADR-0008: e6a4e033abd4, ADR-0023: 949c6f4e13af, ADR-0138: a950b2e0b871, ADR-0153: f720e5930f42, ADR-0256: ca2fe7d86cac, ADR-0280: a5e932316f39}
 supersedes: null
@@ -31,7 +31,7 @@ no run to stop is confirmed as well, and says so.
 
 There are two triggers:
 
-- **A person**, at any time, without having to give a reason.
+- **A person holding the right to stop**, at any time, without having to give a reason.
 - **A rule**, automatically, never a probabilistic method (ADR-0023). The rule reads few,
   measurable, documented criteria — the size of the error window, the exactness class affected,
   whether data has left the system, whether a legal anchor lies downstream, the business relevance
@@ -45,7 +45,11 @@ Resuming is a person's act; the run continues at the boundary it stopped at.
 
 - A stop requested in the middle of a step lands on the worker's boundary; a stop requested
   between steps takes effect at the next boundary; a resume repeats nothing that had completed.
-- A stop by a person is available at every autonomy level, in every scope, and asks for no reason.
+- A stop by a person is available at every autonomy level, in every scope, and asks for no reason. A
+  stop of a process, a connection or the organisation is offered in the web app, the conversation
+  and the chat; a lift in the web app with a passkey check; no stop or lift to a person's own
+  assistant; the global stop, and every stop and lift, stay on the instance's command line for its
+  operator.
 - A stop of one worker adapter halts every run it serves at its boundary, and runs on other
   adapters go on.
 - The person who requested a stop receives a confirmation once it holds, naming the runs it
@@ -117,3 +121,6 @@ runs it halted, their processes and domains, and no person; the package has the 
 UC-4.5, built by fixed sentences, and `taktusctl incident package` prints it; a stop that found
 no run is followed by one too, and a rule's stop raises no second incident. A run waiting for a
 person halts when it would next hand a step on, which is its next boundary.
+
+The sentences of sections 1 to 3 that DEC-0257 changed on 2026-12-10 are not built yet; they are
+built in the web-app rework, before `1.0.0` (DEC-0260).

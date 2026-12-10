@@ -20,7 +20,7 @@ a list here.
 
 The final round before `1.0.0` (DEC-0236) builds what remains outside `2.0.0`; its release is
 `v1.0.0-beta.1` (DEC-0237). What only operation, a person or time can prove stands in the
-milestone `beta-operation`. `1.0.0` waits for the licence (DEC-0044) and the freeze (DEC-0231). Sessions go on deciding
+milestone `beta-operation`. `1.0.0` waits for the licence (DEC-0044), the freeze (DEC-0231) and the web app's rework (DEC-0260). Sessions go on deciding
 what no anchor names, as notices; the next review of them comes at sixty (DEC-0238).
 Package F (DEC-0239) follows the beta: short reports, a fast web app, picture first with text
 on a switch, conversation in Taktus and from a person's own agent, and the second tenant's

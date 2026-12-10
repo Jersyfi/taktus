@@ -4,8 +4,8 @@ title: Rights, roles and least privilege down to the worker
 component: governance
 epic: E7
 serves: [P11, P12, P14]
-state: built
-version: 0.2.0
+state: building
+version: 1.0.0
 tests: [tests/adapters/execution/test_process.py::test_a_credential_reaches_the_unit_s_environment_and_nothing_else, tests/adapters/execution/test_container.py::test_an_empty_allowlist_reaches_nothing_and_a_named_host_is_reached_through_the_proxy, tests/components/process/test_rights.py::test_while_no_role_holds_a_right_of_a_process_nothing_is_asked, tests/components/process/test_rights.py::test_each_act_on_a_new_process_is_a_right_of_its_own_and_refused_without_it, tests/components/process/test_rights.py::test_an_identity_holding_the_three_rights_through_its_roles_registers, tests/components/process/test_rights.py::test_approving_a_new_version_and_raising_its_level_are_separate_rights, tests/components/process/test_rights.py::test_an_act_naming_no_identity_is_refused_once_rights_are_granted, tests/components/process/test_rights.py::test_a_right_is_held_by_a_role_and_no_record_grants_one_to_a_person, tests/components/catalog/test_agents.py::test_a_profile_that_would_grant_more_than_the_core_is_refused, tests/components/catalog/test_agents.py::test_the_profile_is_resolved_from_the_callers_role_and_the_fewest_rights_win, tests/components/run/test_engine.py::test_a_run_completes_and_every_state_change_is_in_the_ledger]
 adrs: {ADR-0007: 26804369941b, ADR-0020: aaf943a7f2e5, ADR-0025: cba7351885b6, ADR-0026: ccc4bd1f5423, ADR-0257: b1dc6b5fcc06}
 supersedes: null
@@ -25,7 +25,12 @@ profile can only narrow what the agent may do, never widen it.
 
 - Creating a process, approving it for operation and setting or raising its autonomy level are
   separate rights, each granted to roles of the organisation's structure. An act by an identity
-  without the right is refused and recorded, with the right it lacked.
+  without the right is refused and recorded, with the right it lacked. Every act names exactly one
+  authority, the same on every surface: one right, a record role, or the reader's own or visible
+  item; an act no authority names is refused.
+- A person who gives themselves, or someone they invited within seven days, a deciding role of a
+  legal anchor or the right to administer access waits 24 hours for it to take effect, and every
+  holder of that role and of the right to read alerts is told at once.
 - A worker receives only the tools in its frame's allowed tools and reaches only the hosts in its
   allowed hosts; both are affirmative lists, and everything outside them is refused (ADR-0007).
 - A worker receives only the credentials its step names, injected when it starts and kept nowhere
@@ -66,3 +71,6 @@ rights of a role (ADR-0257), by the named tests in `test_rights.py`: once a role
 holds one, each act is refused without its right, and `process.refused` names the right lacked;
 a right is held by a role alone. Hosts are enforced by the container adapter; the process and
 endpoint adapters declare them without enforcing (`docs/status.md` §5).
+
+The sentences of sections 1 to 3 that DEC-0254 and DEC-0255 changed on 2026-12-10 are not built yet;
+they are built in the web-app rework, before `1.0.0` (DEC-0260).
