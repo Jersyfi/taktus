@@ -882,7 +882,11 @@ async def wire(
                         CorrectionRates(ledger, persistence),
                     ),
                     visibilities=VersionVisibilities(
-                        persistence, PostgresRepository(persistence, ProcessVersion)
+                        persistence,
+                        PostgresRepository(persistence, ProcessVersion),
+                        alone=[settings.conversation_process]
+                        if settings.conversation_process
+                        else (),
                     ),
                     guidance=CatalogGuidance(
                         skill_catalog, agent_catalog, shares=shares.shares, identities=identities

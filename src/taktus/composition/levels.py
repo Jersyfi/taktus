@@ -12,7 +12,7 @@ the run component's own: what a step recorded it used, and the run's sum, `Run.c
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal
 
 from taktus.components.decision.domain.model import Request
@@ -519,13 +519,27 @@ class VersionStatements:
 
 class VersionVisibilities:
     """`run.ports.Visibilities` over the process's versions: who reads the runs of a version,
-    which a run copies when it is created (ADR-0339)."""
+    which a run copies when it is created (ADR-0339).
 
-    def __init__(self, work: UnitOfWork, versions: Repository[ProcessVersion]) -> None:
+    `alone` names processes every run of which is its starter's alone, whatever their version
+    declares: the conversation process the operator names (`TAKTUS_CONVERSATION_PROCESS`). An
+    instance that registered S-09 version 1, which declares nothing, keeps every new turn its
+    person's alone before anybody registers version 2 (ADR-0339 §6)."""
+
+    def __init__(
+        self,
+        work: UnitOfWork,
+        versions: Repository[ProcessVersion],
+        *,
+        alone: Collection[str] = (),
+    ) -> None:
         self._work = work
         self._versions = versions
+        self._alone = frozenset(alone)
 
     async def of(self, tenant: Tenant, process_version: str) -> Literal["process", "starter"]:
+        if process_version.rsplit("@", 1)[0] in self._alone:
+            return "starter"
         async with self._work.transaction(tenant):
             version = await self._versions.get(tenant, process_version)
         return "process" if version is None else version.visibility

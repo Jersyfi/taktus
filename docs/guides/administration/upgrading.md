@@ -125,6 +125,18 @@ docker compose -f deploy/docker/compose.yml exec taktus taktusctl run --process 
 
 `<bundle>` is the path of the process's bundle inside the instance.
 
+**A shipped process with a new version.** An upgrade registers no process bundle by itself
+(ADR-0263). Where the instance runs a conversation with Taktus
+(`TAKTUS_CONVERSATION_PROCESS`), hand it the shipped conversation bundle S-09 again after the
+upgrade, so that version 2 is registered: propose it as a new version of
+`s09-conversation-turn` (`POST /processes/s09-conversation-turn/proposals` with the bundle
+`blueprints/self-operation/processes/S-09-conversation-turn.yaml`) and commission the proposal
+(`POST /processes/s09-conversation-turn/proposals/<proposal>/commission`). Do not `submit` it:
+that would also start a turn that belongs to no conversation. Version 2 says that each turn is
+read by the person who took it and by nobody else (ADR-0339). The instance holds every new turn
+so from its first start on this release, also before this step; the step makes the bundle say
+what the instance does.
+
 Each release carries the test of exactly this: `deploy/docker/upgrade.sh` starts the previous
 release, leaves a run finished, one waiting for a person, one in a long wait, one halted at its
 money limit and one escalated, upgrades to the new release, and continues each of them to its end.

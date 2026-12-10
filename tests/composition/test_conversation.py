@@ -101,7 +101,9 @@ def answer(say: str, act: dict[str, Any] | None = None) -> str:
 
 
 class World:
-    def __init__(self) -> None:
+    def __init__(self, *, alone: tuple[str, ...] = ()) -> None:
+        """`alone`: the processes the composition holds every run of to its starter alone,
+        whatever their version declares — the daemon names the conversation process."""
         self.clock = FakeClock()
         self.ids = FakeIdentifiers()
         self.persistence = MemoryPersistence()
@@ -130,7 +132,7 @@ class World:
             telemetry=NoTelemetry(),
             connectors=StaticConnectorPool([("connector.loopback", loopback)]),
             queue=self.queue,
-            visibilities=VersionVisibilities(self.persistence, self.versions),
+            visibilities=VersionVisibilities(self.persistence, self.versions, alone=alone),
         )
         commission = CommissionPlanHandler(
             MemoryRepository(self.persistence, Command),
@@ -203,11 +205,13 @@ class World:
             secrets=_NoSecrets(),
         )
 
-    async def setup(self, *bundles: dict[str, Any]) -> World:
+    async def setup(self, *bundles: dict[str, Any], s09: dict[str, Any] | None = None) -> World:
+        """`s09`: the conversation bundle the tenant registered; the shipped one by default."""
         register = RegisterProcessVersionHandler(
             self.versions, self.persistence, self.processes, ledger=self.ledger
         )
-        for one in (yaml.safe_load(S09.read_text(encoding="utf-8")), daily(), *bundles):
+        shipped = s09 if s09 is not None else yaml.safe_load(S09.read_text(encoding="utf-8"))
+        for one in (shipped, daily(), *bundles):
             await register.execute(RegisterProcessVersion(one, tenant=TENANT, by="idn_admin"))
         await self.identity.directory.add(TENANT, WHO, (TENANT,), roles=("ops",))
         return self
@@ -261,6 +265,56 @@ async def test_a_turn_is_read_by_its_person_and_by_nobody_else() -> None:
         document = level.document()
         assert [r["id"] for r in document.get("runs", [])] == seen
         assert not document.get("counts"), "the turns are counted for nobody"
+
+
+async def test_on_a_tenant_with_s09_version_1_only_a_new_turn_is_its_persons_alone() -> None:
+    """An instance installed before this release registered S-09 version 1, which declares no
+    `visibility`, and nothing registers version 2 on it by itself (ADR-0263). The conversation
+    process the operator names holds every new turn to its person all the same (ADR-0339 §6):
+    the run is created `starter`, nobody else reads or counts it."""
+    version_1 = yaml.safe_load(S09.read_text(encoding="utf-8"))
+    version_1["version"] = "1"
+    del version_1["visibility"]
+    world = await World(alone=("s09-conversation-turn",)).setup(s09=version_1)
+    async with world.persistence.transaction(TENANT):
+        registered = await world.versions.list(TENANT)
+    assert {v.ref for v in registered if v.process_id == "s09-conversation-turn"} == {
+        "s09-conversation-turn@1"
+    }
+    assert all(v.visibility == "process" for v in registered), "version 1 declares nothing"
+
+    run, _ = await world.turn("hello", answer("Hello."))
+
+    assert run.process_version == "s09-conversation-turn@1"
+    assert run.visibility == "starter" and run.private_to == WHO
+    levels = LevelQueries(
+        RepositoryLevelRecords(
+            world.persistence,
+            world.runs,
+            world.processes,
+            world.versions,
+            MemoryProvenanceStore(world.persistence),
+            MemoryRepository(world.persistence, Request),
+        )
+    )
+    mine = Reader(tenant=TENANT, identity=WHO, roles=("ops",))
+    administrator = Reader(tenant=TENANT, identity="idn_admin", roles=("owner",))
+    assert await levels.run(mine, run.id) is not None
+    assert await levels.run(administrator, run.id) is None
+    level = await levels.process(administrator, "s09-conversation-turn")
+    assert level is not None
+    assert not level.document().get("runs") and not level.document().get("counts")
+
+
+async def test_without_the_rule_a_version_1_turn_would_be_read_by_others() -> None:
+    """The counterpart: the same tenant, wired without naming the conversation process, copies
+    version 1's default. The rule above is what keeps the turn private, not the bundle."""
+    version_1 = yaml.safe_load(S09.read_text(encoding="utf-8"))
+    version_1["version"] = "1"
+    del version_1["visibility"]
+    world = await World().setup(s09=version_1)
+    run, _ = await world.turn("hello", answer("Hello."))
+    assert run.visibility == "process"
 
 
 class _NoSecrets:

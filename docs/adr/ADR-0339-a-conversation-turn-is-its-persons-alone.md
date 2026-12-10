@@ -69,6 +69,18 @@ report, sends no message to any role, and the escalation is never overdue. The p
 their own conversation that no answer was formed, as ADR-0325 already says. The start page lists
 the failed turn to its person, and to nobody else.
 
+### 6. The conversation process an operator names is its starter's, whatever its version
+
+Nothing registers a shipped bundle's new version on an instance by itself: a later version of
+a blueprint is offered, never applied (ADR-0263). An instance installed before this decision
+registered S-09 version 1, which declares nothing, and would go on creating turns every reader
+of the process reads. So the run engine is told, besides each version's declaration, which
+processes are each run's starter's alone whatever their version says: the conversation process
+the operator names in `TAKTUS_CONVERSATION_PROCESS` (`VersionVisibilities`, `alone`). It is a
+rule of the composition, not a probabilistic method, and it needs no step of the operator. The
+upgrade guide still asks the operator to register S-09 version 2, so that the bundle says
+itself what the instance does.
+
 ## Alternatives
 
 - **A list of the routes that read a turn.** Review R3 found four routes such a list missed.
@@ -94,8 +106,9 @@ the failed turn to its person, and to nobody else.
 - About twenty places that name a run say whose it is. The wrong-result view of ADR-0147 leaves
   out a run that is another person's alone, and its variants of a process count no run that is
   someone's alone and name none as an example.
-- S-09 is version 2. An instance that registered version 1 registers version 2 to make new
-  turns their person's alone; the turns it already took are marked by migration 0114.
+- S-09 is version 2. On an instance that registered version 1, every new turn is its person's
+  alone from the first start of this release (§6); the turns it already took are marked by
+  migration 0114. Registering version 2 is a step of the upgrade guide.
 
 ## Where this promise ends
 
@@ -103,8 +116,10 @@ The ledger and its export still show that a turn ran: the entries of a run carry
 its process version, its states and who acted, as every run's do (ADR-0006). Whoever reads the
 ledger whole, or holds the database, sees that a person took a turn and when, and not what was
 said; the conversation and the run's inputs stay out of the ledger. Only a version that declares
-`visibility: starter` is held to this rule. A person's turn run under a version without it,
-such as an instance's own conversation process that does not declare it, is read as before. A
+`visibility: starter`, and the conversation process the operator names, are held to this rule.
+A run of another process that some person starts as a conversation of their own, without
+either, is read as before; so is a turn started while no conversation process is named, which
+the instance does not start. A
 migration marks only the runs a conversation names; a run of a turn that its conversation no
 longer names, beyond its last 200 turns, is read as before. The paging cursor of a process level
 names the last run of its page, which may be another person's turn, as an opaque mark.

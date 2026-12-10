@@ -529,6 +529,12 @@ nobody else, whatever role a reader holds; no count shows the turns. A turn that
 delivered to any role as an escalation: the person reads in their conversation that no answer
 was formed. The ledger, and its export, still show that a turn ran.
 
+An instance that registered version 1 before holds every new turn its person's alone all the
+same: the conversation process the operator names is its starter's, whatever its version
+declares (ADR-0339 §6). Register version 2 as a step of the upgrade
+(`docs/guides/administration/upgrading.md`, section 4), so that the bundle says what the
+instance does.
+
 `tests/composition/test_conversation.py` runs it end to end with a scripted model.
 
 ### Its autonomy, with the reason
