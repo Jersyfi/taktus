@@ -18,7 +18,12 @@ import lanes  # noqa: E402 — a script under tools/, found through the line abo
     [
         (["docs/adr/ADR-0001-language.md"], ["static", "decisions"]),
         (["CLAUDE.md", "docs/status.md"], ["static", "decisions"]),
-        (["web/src/routes/+page.svelte"], ["static", "decisions", "web"]),
+        (["web/src/routes/+page.svelte"], ["static", "decisions", "web", "web-smoke"]),
+        (["tests/web/smoke/test_smoke.py"], ["static", "decisions", "web-smoke"]),
+        (
+            ["src/taktus/adapters/driving/rest/today.py"],
+            ["static", "decisions", "web-smoke", "conformance", "test", "rehearse", "timing"],
+        ),
         (["api/openapi.yaml"], ["static", "decisions", "contracts"]),
         (
             ["src/taktus/components/run/domain/service/budget.py"],

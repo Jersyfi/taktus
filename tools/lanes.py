@@ -44,7 +44,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 ALWAYS = ("static", "decisions")
-SELECTABLE = ("contracts", "web", "conformance", "test", "rehearse", "selftest", "timing")
+SELECTABLE = (
+    "contracts",
+    "web",
+    "web-smoke",
+    "conformance",
+    "test",
+    "rehearse",
+    "selftest",
+    "timing",
+)
 LANES = ALWAYS + SELECTABLE
 
 # A path matching one of these selects every lane.
@@ -66,6 +75,14 @@ CLAIMS: dict[str, tuple[str, ...]] = {
     "decisions": (r".*",),
     "contracts": (r"api/.*", r"tools/(validate_contracts|contract_compat|generate)\.py"),
     "web": (r"web/.*",),
+    # The smoke crawl of the web app against an instance built from the checkout (ADR-0341,
+    # NTC-0303): every route, as two identities, at two widths. A change to the app, to the
+    # HTTP surface it reads, or to the crawl itself selects it.
+    "web-smoke": (
+        r"web/.*",
+        r"src/taktus/adapters/driving/rest/.*",
+        r"tests/web/.*",
+    ),
     "conformance": (
         r"src/taktus/(conformance|wire|ports|adapters)/.*",
         r"workers/.*",
@@ -75,7 +92,7 @@ CLAIMS: dict[str, tuple[str, ...]] = {
     ),
     "test": (
         r"src/.*",
-        r"tests/(?!conformance/).*",
+        r"tests/(?!conformance/|web/).*",
         r"migrations/.*",
         r"blueprints/.*",
         r"scaffolds/.*",
@@ -115,7 +132,7 @@ CLAIMS: dict[str, tuple[str, ...]] = {
     # are the tests of the `test` lane that carry the marker, so the same paths select it.
     "timing": (
         r"src/.*",
-        r"tests/(?!conformance/).*",
+        r"tests/(?!conformance/|web/).*",
         r"migrations/.*",
         r"blueprints/.*",
         r"scaffolds/.*",
@@ -141,6 +158,7 @@ COMMANDS: dict[str, tuple[str, ...]] = {
     "decisions": ("gate-adrs", "gate-vision", "gate-status"),
     "contracts": ("gate-contracts", "gate-compat"),
     "web": ("gate-web",),
+    "web-smoke": ("web-smoke",),
     "conformance": ("gate-conformance",),
     "test": ("test",),
     "rehearse": ("rehearse",),

@@ -48,6 +48,7 @@ jobs:
     outputs:
       contracts: ${{ steps.lanes.outputs.contracts }}
       web: ${{ steps.lanes.outputs.web }}
+      web-smoke: ${{ steps.lanes.outputs.web-smoke }}
       conformance: ${{ steps.lanes.outputs.conformance }}
       test: ${{ steps.lanes.outputs.test }}
       rehearse: ${{ steps.lanes.outputs.rehearse }}
@@ -152,6 +153,23 @@ jobs:
         env:
           TAKTUS_REQUIRE_NODE: "1"
         run: make gate-web
+
+  # The smoke crawl of the web app (ADR-0341, NTC-0303): an instance built from this checkout
+  # with Docker, seeded with two identities, a process and a run, and every route of the app
+  # opened as both at two widths in the Chromium `make browser` installs. A change to the app, to
+  # the HTTP surface it reads or to the crawl selects it; a push to `main` runs it always.
+  web-smoke:
+    needs: select
+    if: needs.select.outputs.web-smoke == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: make install
+      - run: make browser
+      - name: web smoke
+        run: make web-smoke
 
   # Everything that reads the code rather than running it: secrets, lint and types, the
   # architecture, the chart, governance, exactness, documentation, the register and the use cases.
@@ -358,7 +376,7 @@ jobs:
   gates:
     name: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'gates (draft)' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'taktus/')) && 'gates (checked on push)' || 'gates' }}
     if: always()
-    needs: [select, contracts, decisions, web, static, conformance, test, timing, rehearse, selftest]
+    needs: [select, contracts, decisions, web, web-smoke, static, conformance, test, timing, rehearse, selftest]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
