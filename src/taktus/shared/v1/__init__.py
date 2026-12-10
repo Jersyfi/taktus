@@ -27,6 +27,7 @@ from taktus.shared.v1.decision_request import (
     DecisionOption,
     DecisionRequest,
     DecisionStatus,
+    LastAnswer,
     RaisedBy,
 )
 from taktus.shared.v1.exactness_class import ExactnessClass
@@ -94,6 +95,7 @@ __all__ = [
     "Fallback",
     "InputKind",
     "Intent",
+    "LastAnswer",
     "LedgerEntry",
     "LedgerRefs",
     "Method",

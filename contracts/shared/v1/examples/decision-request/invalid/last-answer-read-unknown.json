@@ -1,0 +1,34 @@
+{
+  "id": "DR-2026-018",
+  "raised_by": {
+    "run": "run_17342",
+    "step": "roadmap-consistency"
+  },
+  "class": "strategic",
+  "situation": "The chat connector fails W-03 under load; everything else for 0.2.0 is done.",
+  "question": "Does 0.2.0 ship without the chat connector?",
+  "options": [
+    {
+      "id": "A",
+      "proposal": "Ship 0.2.0 without the chat connector.",
+      "recommended": true,
+      "reason": "Everything else for 0.2.0 is done, and the gap reaches only the chat channel."
+    },
+    {
+      "id": "B",
+      "proposal": "Hold 0.2.0 until the chat connector passes conformance.",
+      "recommended": false
+    }
+  ],
+  "blocking": [],
+  "channel": {
+    "connector": "channel.chat",
+    "address": "room-platform"
+  },
+  "due": "2026-09-22",
+  "status": "open",
+  "last_answer": {
+    "text": "Ship it.",
+    "read": "guessed"
+  }
+}

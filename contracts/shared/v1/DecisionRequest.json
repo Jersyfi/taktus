@@ -73,6 +73,16 @@
       "required": ["option"],
       "additionalProperties": false
     },
+    "last_answer": {
+      "description": "The words of the last answer that took no effect, kept with the request as a note and never acted on: free text from which no single option could be read (`unread`), or an answer whose reading the person rejected (`rejected`). The request is open again; a later answer replaces the note (UC-7.4).",
+      "type": "object",
+      "properties": {
+        "text": { "description": "The answer as given, verbatim.", "type": "string", "minLength": 1 },
+        "read": { "type": "string", "enum": ["unread", "rejected"] }
+      },
+      "required": ["text", "read"],
+      "additionalProperties": false
+    },
     "outcome": {
       "description": "The entry in the decision register, once applied.",
       "type": "string",
