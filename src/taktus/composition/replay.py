@@ -29,6 +29,7 @@ import yaml
 from taktus.adapters.driven.clock import SystemClock, SystemIdentifiers, SystemRandomness
 from taktus.adapters.driven.memory import (
     MemoryBackupLog,
+    MemoryCredentialIndex,
     MemoryLedgerStore,
     MemoryObjectStore,
     MemoryPersistence,
@@ -39,6 +40,7 @@ from taktus.adapters.driven.memory import (
 )
 from taktus.adapters.driven.postgres import (
     PostgresBackupLog,
+    PostgresCredentialIndex,
     PostgresLedgerStore,
     PostgresPersistence,
     PostgresProjectionStore,
@@ -147,6 +149,8 @@ async def stores(database: str | None) -> AsyncIterator[Stores]:
             tenants=MemoryTenantStore(memory),
             projection_store=MemoryProjectionStore(memory),
             backups=MemoryBackupLog(memory),
+            credentials=MemoryCredentialIndex(memory),
+            sessions=MemoryRepository(memory, BrowserSession),
             storage="memory",
         )
         return
@@ -164,6 +168,8 @@ async def stores(database: str | None) -> AsyncIterator[Stores]:
             tenants=PostgresTenantStore(postgres),
             projection_store=PostgresProjectionStore(postgres),
             backups=PostgresBackupLog(postgres),
+            credentials=PostgresCredentialIndex(postgres),
+            sessions=PostgresRepository(postgres, BrowserSession),
             storage="database",
         )
     finally:
@@ -193,8 +199,9 @@ async def replay(bundle: Mapping[str, Any] | Path, directory: Path, store: Store
         identities=store.of(Identity),
         links=store.of(ChannelLink),
         codes=store.of(LinkCode),
-        sessions=store.of(BrowserSession),
+        sessions=store.sessions,
         rights=store.of(RoleRights),
+        credentials=store.credentials,
         work=store.work,
         ledger=ledger,
         clock=clock,

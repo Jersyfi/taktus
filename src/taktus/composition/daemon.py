@@ -42,6 +42,7 @@ from taktus.adapters.driven.platform import HostPlatform
 from taktus.adapters.driven.postgres import (
     PostgresBackupLog,
     PostgresClaims,
+    PostgresCredentialIndex,
     PostgresLeadership,
     PostgresLedgerSignal,
     PostgresLedgerStore,
@@ -667,6 +668,7 @@ async def wire(
             codes=PostgresRepository(persistence, LinkCode),
             sessions=PostgresRepository(persistence, BrowserSession),
             rights=PostgresRepository(persistence, RoleRights),
+            credentials=PostgresCredentialIndex(persistence),
             work=persistence,
             ledger=ledger,
             clock=clock,
@@ -2092,6 +2094,8 @@ def _start_roles(wired: Wired, stop: asyncio.Event) -> list[asyncio.Task[None]]:
             if on_platform is not None:
                 await on_platform()
             await erase_traces()
+            # And it removes every indexed credential that expired or was replaced (ADR-0340).
+            await wired.identities.sweep_credentials()
             await anchor_chains()
             await look_at_stages()
             await assess_corrections()

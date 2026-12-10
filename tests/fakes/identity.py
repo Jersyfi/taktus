@@ -11,6 +11,7 @@ from typing import Any
 
 from fakes.clock import FakeClock, FakeIdentifiers
 from taktus.adapters.driven.memory import (
+    MemoryCredentialIndex,
     MemoryLedgerStore,
     MemoryPersistence,
     MemoryRepository,
@@ -172,6 +173,7 @@ def directory(
             codes=MemoryRepository(persistence, LinkCode),
             sessions=MemoryRepository(persistence, BrowserSession),
             rights=MemoryRepository(persistence, RoleRights),
+            credentials=MemoryCredentialIndex(persistence),
             work=persistence,
             ledger=ledger,
             clock=clock,

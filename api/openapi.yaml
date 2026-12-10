@@ -260,8 +260,9 @@ paths:
       tags:
       - identity
       summary: Sign out of the web app
-      description: The session the cookie names ends now, and the answer clears the cookie. Signing out
-        without a session clears the cookie too.
+      description: 'The session the cookie names ends now: the server removes it, and its row of the credential
+        index, and keeps no record of it (ADR-0340). The answer clears the cookie. Signing out without
+        a session clears the cookie too.'
       operationId: sign_out_session_delete
       parameters:
       - name: authorization

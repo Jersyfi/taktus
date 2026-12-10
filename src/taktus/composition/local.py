@@ -34,6 +34,7 @@ from taktus.adapters.driven.connectors.pool import StaticConnectorPool
 from taktus.adapters.driven.memory import (
     MemoryBackupLog,
     MemoryClaims,
+    MemoryCredentialIndex,
     MemoryLedgerStore,
     MemoryObjectStore,
     MemoryOrgUnitSpends,
@@ -49,6 +50,7 @@ from taktus.adapters.driven.platform import HostPlatform
 from taktus.adapters.driven.postgres import (
     PostgresBackupLog,
     PostgresClaims,
+    PostgresCredentialIndex,
     PostgresLedgerStore,
     PostgresOrgUnitSpends,
     PostgresPersistence,
@@ -234,6 +236,7 @@ from taktus.composition.tenant_export import TenantExports
 from taktus.composition.workspace import structure_of, workspace_of
 from taktus.ports.backups import BackupLog
 from taktus.ports.configuration import Configuration, ConfigurationError
+from taktus.ports.credentials import CredentialIndex
 from taktus.ports.org_units import OrgUnitSpends
 from taktus.ports.persistence import (
     Claims,
@@ -241,6 +244,7 @@ from taktus.ports.persistence import (
     ProjectionStore,
     ProvenanceStore,
     Queried,
+    Removable,
     Repository,
     StateSize,
     Stored,
@@ -272,6 +276,10 @@ class Stores:
     projection_store: ProjectionStore
     backups: BackupLog
     """The outcomes the backup program recorded (ADR-0106)."""
+    credentials: CredentialIndex
+    """Where a key's or a session's digest names its tenant before one is known (ADR-0340)."""
+    sessions: Removable[BrowserSession]
+    """The web app's sign-ins, removed at sign-out (ADR-0119, ADR-0340)."""
     storage: str
     queue: Queue | None = None
     size: StateSize | None = None
@@ -357,8 +365,9 @@ class LocalWiring:
                 identities=stores.of(Identity),
                 links=stores.of(ChannelLink),
                 codes=stores.of(LinkCode),
-                sessions=stores.of(BrowserSession),
+                sessions=stores.sessions,
                 rights=stores.of(RoleRights),
+                credentials=stores.credentials,
                 work=stores.work,
                 ledger=ledger,
                 clock=clock,
@@ -1075,6 +1084,8 @@ class LocalWiring:
                     projection_store=MemoryProjectionStore(memory),
                     traces=MemoryTraceStore(memory),
                     backups=MemoryBackupLog(memory),
+                    credentials=MemoryCredentialIndex(memory),
+                    sessions=MemoryRepository(memory, BrowserSession),
                     spends=MemoryOrgUnitSpends(memory),
                     claims=MemoryClaims(memory),
                     storage=f"memory with a snapshot under {state_dir} — development only, "
@@ -1122,6 +1133,8 @@ class LocalWiring:
                 projection_store=PostgresProjectionStore(postgres),
                 traces=PostgresTraceStore(postgres),
                 backups=PostgresBackupLog(postgres),
+                credentials=PostgresCredentialIndex(postgres),
+                sessions=PostgresRepository(postgres, BrowserSession),
                 storage=f"database {described(url)}; artifact bytes under {state_dir}/objects",
                 queue=PostgresQueue(postgres),
                 spends=PostgresOrgUnitSpends(postgres),
