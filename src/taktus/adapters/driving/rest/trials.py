@@ -15,8 +15,9 @@ Each needs an account key in `Authorization: Bearer`, or the web app's session. 
 another tenant, or one that does not exist, is answered `404` alike, and so is a case naming a
 process the reader may not see (UC-6.4). A trial with a case of a process the reader may not see
 is left out of the list and answered `404` alike: its report sums those runs into every
-candidate's figures, so no part of it can be shown without telling what is hidden (UC-6.10). Starting a trial and declining an offer prepare a change
-of the model a process's steps reach, so each needs the right registering a version needs,
+candidate's figures, so no part of it can be shown without telling what is hidden (UC-6.10).
+Starting a trial and declining an offer prepare a change of the model a process's steps reach,
+so each needs the right registering a version needs,
 `process.approve`, asked as registration asks it (UC-7.3, ADR-0257 §2). Starting one binds no
 model: the choice stays the person's act (M3.12, M3.14).
 """
