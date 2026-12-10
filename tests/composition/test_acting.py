@@ -116,14 +116,24 @@ class NoBlocks:
 
 
 class Runs:
-    """The runs the wrong-result read looks up: only their process version matters to it."""
+    """The runs the reads look up: their process version, and the person each is read by alone
+    where it is one person's alone (ADR-0339), counted as the stores count them."""
 
     def __init__(self, **versions: str) -> None:
         self._versions = versions
+        self.alone: dict[str, str] = {}
+
+    async def count(self, tenant: str, by: Any, *, where: Any = None) -> dict[Any, int]:
+        assert tuple(by) == ("id", "identity") and tuple(where["visibility"]) == ("starter",)
+        return {(r, who): 1 for r, who in self.alone.items() if r in where["id"]}
 
     async def get(self, tenant: str, run_id: str) -> Any:
         version = self._versions.get(run_id)
-        return None if version is None else SimpleNamespace(process_version=version)
+        return (
+            None
+            if version is None
+            else SimpleNamespace(process_version=version, private_to=self.alone.get(run_id))
+        )
 
 
 class World:
@@ -156,11 +166,12 @@ class World:
             self.persistence,
             self.clock,
         )
+        self.runs = Runs(**{"bill-1": "billing@1", "remind-1": "support@1"})
         self.reads = ActingReads(
             processes=self.processes,
             versions=self.versions,
             maturities=maturities,
-            runs=Runs(**{"bill-1": "billing@1", "remind-1": "support@1"}),  # type: ignore[arg-type]
+            runs=self.runs,  # type: ignore[arg-type]
             catalogue=InstanceCatalogue(
                 self.pools, CatalogMaturities(maturities, self.persistence, self.pools)
             ),
@@ -340,11 +351,15 @@ async def test_a_wrong_result_is_followed_forward_across_processes_to_what_left(
                 refs=LedgerRefs(tenant=TENANT, run_id="remind-1", step_id="answer"),
             ),
         )
-    view = await world.reads.wrong_result(TENANT, "bill-1", "fetch", EVERYTHING)
+    view = await world.reads.wrong_result(
+        TENANT, "bill-1", "fetch", EVERYTHING, reader="idn_reader"
+    )
     assert view is not None
     assert [(r.run_id, r.left) for r in view.reached] == [("remind-1", ("egress.write",))]
     assert view.left == 1 and view.built_on == {"support@1": 1}
-    hidden = await world.reads.wrong_result(TENANT, "bill-1", "fetch", frozenset({"support"}))
+    hidden = await world.reads.wrong_result(
+        TENANT, "bill-1", "fetch", frozenset({"support"}), reader="idn_reader"
+    )
     assert hidden is None, "a run the reader may not see is answered as none"
 
 
@@ -366,7 +381,7 @@ async def test_the_views_act_on_nothing() -> None:
     before = held()
     await world.reads.remove(TENANT, "connector.fake", EVERYTHING)
     await world.reads.remove(TENANT, "model.first", EVERYTHING)
-    await world.reads.wrong_result(TENANT, "bill-1", "fetch", EVERYTHING)
+    await world.reads.wrong_result(TENANT, "bill-1", "fetch", EVERYTHING, reader="idn_reader")
     await world.reads.residency(TENANT, EVERYTHING)
     assert held() == before, "no view writes a record, a version, a ledger entry or provenance"
     assert world.stops.requested == [], "no view stops an adapter"
@@ -394,3 +409,31 @@ async def test_variants_read_the_projection_and_the_active_version() -> None:
     assert view.designed == ("fetch", "draft") and view.runs == 1
     assert view.variants[0].path == ("fell_back@draft",)
     assert await world.reads.variants(TENANT, "nothing") is None
+
+
+async def test_a_run_that_is_one_persons_alone_is_no_variant_and_no_wrong_result() -> None:
+    """A run of a version whose runs are each their starter's alone is counted for nobody and
+    named as nobody's example; its wrong result is read by its starter alone (ADR-0339)."""
+    world = await World().registered()
+    for run_id in ("bill-1", "bill-2"):
+        async with world.persistence.transaction(TENANT):
+            await world.ledger.record(
+                TENANT,
+                Fact(
+                    kind="run.finished",
+                    refs=LedgerRefs(tenant=TENANT, run_id=run_id, process_version="billing@1"),
+                ),
+            )
+    world.runs.alone["bill-2"] = "idn_ada"
+    view = await world.reads.variants(TENANT, "billing")
+    assert view is not None and view.runs == 1
+    assert "bill-2" not in view.model_dump_json()
+    world.runs.alone["bill-1"] = "idn_ada"
+    async with world.persistence.transaction(TENANT):
+        await world.provenance.append(TENANT, record("p0", "bill-1", "fetch", 1, "billing@1"))
+    mine = await world.reads.wrong_result(TENANT, "bill-1", "fetch", EVERYTHING, reader="idn_ada")
+    assert mine is not None
+    theirs = await world.reads.wrong_result(
+        TENANT, "bill-1", "fetch", EVERYTHING, reader="idn_admin"
+    )
+    assert theirs is None, "another person's run, answered as one that does not exist"

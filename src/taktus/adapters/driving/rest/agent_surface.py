@@ -99,7 +99,13 @@ class Call:
         async with self.services.work.transaction(self.who.tenant):
             run = await self.services.runs.get(self.who.tenant, run_id)
         if run is None or not visibility.may_see(
-            reader, RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+            reader,
+            RunRef(
+                id=run.id,
+                tenant=run.tenant,
+                process_version=run.process_version,
+                starter=run.private_to,
+            ),
         ):
             raise Refused(f"no run {run_id!r} that you may see")
         return run
@@ -179,7 +185,13 @@ async def _list_runs(call: Call) -> Json:
             }
             for run in read
             if visibility.may_see(
-                reader, RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+                reader,
+                RunRef(
+                    id=run.id,
+                    tenant=run.tenant,
+                    process_version=run.process_version,
+                    starter=run.private_to,
+                ),
             )
         ]
     }

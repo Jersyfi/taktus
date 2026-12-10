@@ -165,7 +165,9 @@ class Records:
 
 
 def _ref(run: Run) -> RunRef:
-    return RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+    return RunRef(
+        id=run.id, tenant=run.tenant, process_version=run.process_version, starter=run.private_to
+    )
 
 
 def _shown(run: Run) -> SnapshotRun:

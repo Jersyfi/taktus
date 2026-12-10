@@ -468,6 +468,9 @@ class Run(Value):
     org_unit_month: str | None = Field(default=None, pattern=r"^[0-9]{4}-[0-9]{2}$")
     """The month in which the run committed its budget to its unit's budget quota; None while
     it committed nothing (ADR-0166 §3)."""
+    visibility: Literal["process", "starter"] = "process"
+    """Who reads the run, copied from its version when it was created (ADR-0339): whoever may
+    see its process, or its starter, `identity`, and nobody else."""
     state: RunState = RunState.PLANNED
     cause: Cause | None = None
     reason: str | None = None
@@ -495,6 +498,12 @@ class Run(Value):
                 ),
             )
         return self
+
+    @property
+    def private_to(self) -> str | None:
+        """The person the run is read by alone: its starter, where it is theirs alone; None
+        where whoever may see its process reads it (ADR-0339)."""
+        return self.identity if self.visibility == "starter" else None
 
     def to(self, state: RunState, cause: Cause | None = None, reason: str | None = None) -> Run:
         if (self.state, state) not in RUN_TRANSITIONS:

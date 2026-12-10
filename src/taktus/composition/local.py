@@ -191,7 +191,11 @@ from taktus.composition.guides import InstanceGuides, served_directory
 from taktus.composition.hardware import hardware_report
 from taktus.composition.interfaces import broken_interfaces
 from taktus.composition.knowledge import IndexedCitations
-from taktus.composition.levels import RepositoryLevelRecords, VersionStatements
+from taktus.composition.levels import (
+    RepositoryLevelRecords,
+    VersionStatements,
+    VersionVisibilities,
+)
 from taktus.composition.loopback import Loopback, Pools
 from taktus.composition.maturation import InstanceMaturation, RepositoryScores, maturation_wiring
 from taktus.composition.maturity import CatalogMaturities, InstanceCatalogue
@@ -513,6 +517,7 @@ class LocalWiring:
                     statements=VersionStatements(
                         stores.work, stores.of(ProcessVersion), CorrectionRates(ledger, stores.work)
                     ),
+                    visibilities=VersionVisibilities(stores.work, stores.of(ProcessVersion)),
                     org_units=org_units,
                     steering=stores.of(RunSteering),
                     shares=shares,
@@ -733,7 +738,7 @@ class LocalWiring:
                 processes=stores.of(Process),
                 versions=stores.of(ProcessVersion),
                 maturities=stores.of(AdapterMaturity),
-                runs=runs,
+                runs=cast("Queried[Run]", runs),
                 catalogue=InstanceCatalogue(pools, maturities),
                 pools=pools,
                 residency=decisions.residency,

@@ -34,6 +34,7 @@ from taktus.components.run.ports.scores import EvaluationScores
 from taktus.components.run.ports.shares import CallerCall, Shares
 from taktus.components.run.ports.sources import Sources
 from taktus.components.run.ports.statements import Statements
+from taktus.components.run.ports.visibility import Visibilities
 from taktus.components.run.ports.workers import WorkerPool
 
 __all__ = [
@@ -78,6 +79,7 @@ __all__ = [
     "Standing",
     "Statements",
     "Verdict",
+    "Visibilities",
     "WorkerPool",
     "WriteGrants",
 ]

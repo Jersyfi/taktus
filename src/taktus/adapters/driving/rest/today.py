@@ -35,6 +35,7 @@ from taktus.components.reporting.domain.model import (
 )
 from taktus.components.reporting.domain.service import visibility
 from taktus.components.reporting.domain.service.today import Waiting, WaitKind, one_line, waits
+from taktus.components.run.application.query import starters
 from taktus.components.run.domain.model import RunState
 from taktus.ports.identity import Resolution
 
@@ -194,14 +195,19 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
 async def _counted(services: RestServices, reader: Reader) -> dict[str, int]:
     """The runs the reader may count, by state: one count where the runs are stored."""
     async with services.work.transaction(reader.tenant):
-        counted = await services.runs.count(reader.tenant, ("process_version", "state"))
+        counted = await services.runs.count(
+            reader.tenant, ("process_version", "state", "visibility")
+        )
     by_state: dict[str, int] = {}
-    for (version, state), n in counted.items():
+    for (version, state, seen_by), n in counted.items():
         process = str(version).rpartition("@")[0]
         if not visibility.may_see_process(
             reader, ProcessRef(id=process, tenant=reader.tenant)
         ) or not visibility.may_count(
-            reader, CountedRuns(tenant=reader.tenant, process_version=str(version))
+            reader,
+            CountedRuns(
+                tenant=reader.tenant, process_version=str(version), alone=seen_by == "starter"
+            ),
         ):
             continue
         by_state[str(state)] = by_state.get(str(state), 0) + n
@@ -214,12 +220,17 @@ async def _failures(services: RestServices, reader: Reader) -> list[Waiting]:
     since = services.clock.now() - FAILED_WITHIN
     async with services.work.transaction(reader.tenant):
         entries = await services.ledger.of_kinds(reader.tenant, {FAILED}, since=since)
+        alone = await starters(
+            services.runs, reader.tenant, (e.refs.run_id for e in entries if e.refs.run_id)
+        )
     newest: dict[str, Waiting] = {}
     for entry in entries:
         run_id, version = entry.refs.run_id, entry.refs.process_version
         if run_id is None or version is None or entry.rehearsal:
             continue
-        ref = RunRef(id=run_id, tenant=reader.tenant, process_version=version)
+        ref = RunRef(
+            id=run_id, tenant=reader.tenant, process_version=version, starter=alone.get(run_id)
+        )
         if not visibility.may_see(reader, ref):
             continue
         newest[run_id] = Waiting(

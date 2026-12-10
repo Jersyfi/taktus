@@ -895,7 +895,9 @@ def _refused(error: DecisionError) -> JSONResponse:
 def _shown(reader: Reader, run: Run) -> bool:
     """Whether the reader may see the run: the one predicate the stream of changes asks too
     (ADR-0055 §5). Called through its module, so that no path holds a copy of it."""
-    ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+    ref = RunRef(
+        id=run.id, tenant=run.tenant, process_version=run.process_version, starter=run.private_to
+    )
     return visibility.may_see(reader, ref)
 
 

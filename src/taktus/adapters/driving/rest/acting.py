@@ -146,7 +146,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         if who is None:
             return problem(401, NEEDS_KEY)
         found = await services.acting.wrong_result(
-            who.tenant, run_id, step_id, await visible(services, who)
+            who.tenant, run_id, step_id, await visible(services, who), reader=who.identity
         )
         if found is None:
             return problem(404, f"no run {run_id!r} you may see")

@@ -55,12 +55,17 @@ class Reader(Value):
 
 
 class RunRef(Value):
-    """What the predicate and the scope need of a run: its identity and where it belongs."""
+    """What the predicate and the scope need of a run: its identity, where it belongs, and
+    whether it is one person's alone."""
 
     id: str = Field(min_length=1)
     tenant: str = Field(min_length=1)
     process_version: str = Field(min_length=1)
     """`process@version`."""
+    starter: str | None
+    """The person the run is read by alone — its starter, where its version's runs are each
+    their starter's alone, as a conversation turn is — or None where whoever may see its
+    process reads it (ADR-0339). Every place that names a run says which: it has no default."""
 
     @property
     def process(self) -> str:
@@ -69,11 +74,15 @@ class RunRef(Value):
 
 class CountedRuns(Value):
     """What the predicate needs of the runs of one process version counted together, without
-    reading each of them: where they belong (ADR-0094)."""
+    reading each of them: where they belong (ADR-0094), and whether each is one person's alone
+    (ADR-0339)."""
 
     tenant: str = Field(min_length=1)
     process_version: str = Field(min_length=1)
     """`process@version`."""
+    alone: bool
+    """True where the runs counted are each their starter's alone: no count of them is shown,
+    since it would say what `may_see` hides. It has no default."""
 
 
 class ProcessRef(Value):

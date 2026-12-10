@@ -13,6 +13,10 @@ reader does not see a process, nor its runs, that the structure places where the
 context does not see (ADR-0275 §4). The structure is read once, where the reader is formed,
 into `Reader.unseen`; the predicate stays a pure comparison. Roles are received so that the
 views of UC-6.4 can narrow it without a second path.
+
+Inside the structure, a run that is one person's alone — a turn of their conversation — is
+read by that person and by nobody else, whatever role the reader holds (ADR-0339, UC-1.14 §2).
+The run says so itself: `RunRef.starter` is set, and every place that names a run must say it.
 """
 
 from __future__ import annotations
@@ -24,16 +28,26 @@ from taktus.components.reporting.domain.model.trace import OWNER
 
 
 def may_see(reader: Reader, run: RunRef) -> bool:
-    return run.tenant == reader.tenant and run.process not in reader.unseen
+    """A run of the reader's tenant, of a process the structure does not keep from the reader,
+    and — where the run is one person's alone — the reader's own (ADR-0339). No role opens
+    another person's run: an administrator and the owner neither."""
+    return (
+        run.tenant == reader.tenant
+        and run.process not in reader.unseen
+        and (run.starter is None or run.starter == reader.identity)
+    )
 
 
 def may_count(reader: Reader, runs: CountedRuns) -> bool:
     """Whether a reader may see the runs of one process version counted together, without each
     run being read (ADR-0094). It never says yes where `may_see` would say no for a run among
-    them: until UC-6.4 both hold the tenant boundary. A view of UC-6.4 that tells the runs of one
-    version apart changes this predicate with it, or a count would show what `may_see` hides."""
+    them: runs that are each one person's alone are counted together for nobody (ADR-0339). A
+    view of UC-6.4 that tells the runs of one version apart changes this predicate with it, or a
+    count would show what `may_see` hides."""
     return (
-        runs.tenant == reader.tenant and runs.process_version.rsplit("@", 1)[0] not in reader.unseen
+        runs.tenant == reader.tenant
+        and runs.process_version.rsplit("@", 1)[0] not in reader.unseen
+        and not runs.alone
     )
 
 

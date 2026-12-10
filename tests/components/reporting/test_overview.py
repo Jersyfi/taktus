@@ -198,13 +198,19 @@ async def test_a_process_or_run_the_predicate_withholds_is_absent_and_not_counte
 @pytest.mark.parametrize("tenant", ["default", "other"])
 def test_a_count_is_never_shown_where_a_run_of_it_would_be_withheld(tenant: str) -> None:
     """`may_count` answers for the runs of a version together; it may say yes only where
-    `may_see` says yes for each of them (ADR-0094)."""
+    `may_see` says yes for each of them (ADR-0094) — also where each run is one person's
+    alone, the reader's or another's (ADR-0339)."""
     for run in BUSY.runs:
         ref = run.model_copy(update={"tenant": tenant})
-        together = CountedRuns(tenant=ref.tenant, process_version=ref.process_version)
-        alone = RunRef(id=ref.id, tenant=ref.tenant, process_version=ref.process_version)
-        if visibility.may_count(READER, together):
-            assert visibility.may_see(READER, alone)
+        for starter in (None, READER.identity, "idn_someone_else"):
+            together = CountedRuns(
+                tenant=ref.tenant, process_version=ref.process_version, alone=starter is not None
+            )
+            alone = RunRef(
+                id=ref.id, tenant=ref.tenant, process_version=ref.process_version, starter=starter
+            )
+            if visibility.may_count(READER, together):
+                assert visibility.may_see(READER, alone)
 
 
 async def test_another_tenants_runs_are_not_counted() -> None:

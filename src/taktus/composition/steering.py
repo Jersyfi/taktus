@@ -35,6 +35,7 @@ from taktus.components.identity.domain.model import Right, RoleRights
 from taktus.components.reporting.domain.model import Reader, RunRef
 from taktus.components.reporting.domain.model.trace import OWNER
 from taktus.components.reporting.domain.service import visibility
+from taktus.components.run.application.query import starters
 from taktus.components.run.application.service import AskSteering, SteeringAsked
 from taktus.components.run.domain.model import (
     Run,
@@ -54,7 +55,7 @@ from taktus.composition.tenancy import this_round
 from taktus.ports.connector import ChannelAnswers, ChannelReplies, Intake, IntakeReplyTo, Taken
 from taktus.ports.identity import ServedTenants, Sight
 from taktus.ports.ledger import Ledger
-from taktus.ports.persistence import Repository, Tenant, UnitOfWork
+from taktus.ports.persistence import Queried, Repository, Tenant, UnitOfWork
 
 log = structlog.get_logger("taktus.steering")
 
@@ -116,7 +117,7 @@ class Steering:
         self,
         *,
         engine: Engine,
-        runs: Repository[Run],
+        runs: Queried[Run],
         rights: Repository[RoleRights],
         ledger: Ledger,
         work: UnitOfWork,
@@ -140,6 +141,9 @@ class Steering:
         """Every run that has not ended and that the reader may see, from the ledger alone."""
         async with self._work.transaction(reader.tenant):
             state = await self._ledger.project(reader.tenant, CurrentWorkProjection())
+            # Which of them are each their starter's alone: read where the runs are stored,
+            # without reading one (ADR-0339).
+            alone = await starters(self._runs, reader.tenant, state.keys())
         return [
             w
             for w in state.values()
@@ -149,6 +153,7 @@ class Steering:
                     id=w.run_id,
                     tenant=reader.tenant,
                     process_version=w.process_version or "unknown@0",
+                    starter=alone.get(w.run_id),
                 ),
             )
         ]
@@ -172,7 +177,13 @@ class Steering:
         async with self._work.transaction(reader.tenant):
             run = await self._runs.get(reader.tenant, run_id)
         if run is None or not visibility.may_see(
-            reader, RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+            reader,
+            RunRef(
+                id=run.id,
+                tenant=run.tenant,
+                process_version=run.process_version,
+                starter=run.private_to,
+            ),
         ):
             return Answered("unknown", f"There is no run {run_id} that you may see.")
         missing = await self.missing_right(reader, run)
