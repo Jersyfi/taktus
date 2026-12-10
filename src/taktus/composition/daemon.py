@@ -233,6 +233,7 @@ from taktus.composition.findings import (
 from taktus.composition.gallery import Gallery
 from taktus.composition.guides import InstanceGuides, served_directory
 from taktus.composition.interfaces import broken_interfaces, interfaces_tick
+from taktus.composition.key_checks import PendingKeyChecks
 from taktus.composition.knowledge import IndexedCitations
 from taktus.composition.ledger_signal import LedgerSignal, ledger_signal_tick
 from taktus.composition.levels import RepositoryLevelRecords, VersionStatements
@@ -534,6 +535,19 @@ class Wired:
     def tenant_exports(self) -> TenantExports | None:
         """A tenant's export and import on the HTTP surface (ADR-0221)."""
         return self.exports
+
+    @property
+    def key_checks(self) -> PendingKeyChecks:
+        """The account key asked for again before one act, and a document fetched once
+        (ADR-0342 §2)."""
+        return PendingKeyChecks(
+            PostgresRepository(self.persistence, PendingAct),
+            self.identities,
+            self.ledger,
+            self.work,
+            self.clock,
+            self.ids,
+        )
 
     @property
     def subject_requests(self) -> SubjectRequests:

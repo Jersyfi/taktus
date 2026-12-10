@@ -2,11 +2,15 @@
 	The plan dialogue (UC-1.2) and the guided start (UC-10.3): `#/plans`: the reader's
 	plans, and one draft at a time. Reads `GET /plans`, `GET /plans/templates` and `GET /plans/{draft}?mode=`;
 	answers with `POST /plans/{draft}/answers`, sets with `PATCH /plans/{draft}`, commissions with
-	`POST /plans/{draft}/commission` (ADR-0279). The mode is the reader's choice for the visit,
-	kept nowhere: it is a preference, never a permission (ADR-0238 §4).
+	`POST /plans/{draft}/commission` (ADR-0279). A draft that carries an administrative act asks
+	for the account key again in a sheet before it is commissioned (ADR-0342). The mode is the
+	reader's choice for the visit, kept nowhere: it is a preference, never a permission
+	(ADR-0238 §4).
 -->
 <script lang="ts">
 	import { read, send, surface, write, type Answer } from '../../lib/api';
+	import KeySheet from '../../lib/KeySheet.svelte';
+	import { keyCheckOf, wrongKey, type KeyCheck } from '../../lib/keycheck';
 	import PlanView from '../../lib/PlanView.svelte';
 	import SignInForm from '../../lib/SignInForm.svelte';
 	import type { Problem } from '../../lib/types';
@@ -19,6 +23,8 @@
 	let message: string | null = $state(null);
 	let busy = $state(false);
 	let mode: Mode = $state('guided');
+	let asking: { check: KeyCheck; accepted: boolean } | null = $state(null);
+	let keyMessage: string | null = $state(null);
 	const base = () => surface(location.href);
 
 
@@ -68,11 +74,23 @@
 		if (view) await act(read<PlanDraftView>(base(), `${path()}?mode=${next}`));
 	}
 
-	async function commission(accepted = false) {
+	async function commission(accepted = false, key: { check: string; key: string } | null = null) {
 		busy = true;
 		const where = `${path()}/commission${accepted ? '?accept_demand=true' : ''}`;
-		const done = await send<{ id: string; status: string }>(base(), where, {});
+		const done = await send<{ id: string; status: string }>(base(), where, key ?? {});
 		busy = false;
+		const check = done.ok ? null : keyCheckOf(done.problem);
+		if (check) {
+			// The draft carries an administrative act: the key is asked again for it (ADR-0342).
+			asking = { check, accepted };
+			keyMessage = null;
+			return;
+		}
+		if (!done.ok && key && wrongKey(done.problem)) {
+			keyMessage = done.problem.detail;
+			return;
+		}
+		asking = null;
 		if (!done.ok && done.problem.demand && !accepted) {
 			// The run it starts needs much: its estimated demand is shown first (ADR-0299).
 			if (confirm(`${done.problem.detail}\n\nAccept this demand and commission?`))
@@ -105,4 +123,15 @@
 		onMode={(m) => void setMode(m)}
 		onCommission={() => void commission()}
 	/>
+	{#if asking}
+		<KeySheet
+			check={asking.check}
+			{busy}
+			message={keyMessage}
+			onKey={(key: string) => {
+				if (asking) void commission(asking.accepted, { check: asking.check.id, key });
+			}}
+			onCancel={() => (asking = null)}
+		/>
+	{/if}
 {/if}

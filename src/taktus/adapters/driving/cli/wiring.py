@@ -427,7 +427,9 @@ class AdministrativePlanning(Protocol):
         self, tenant: Tenant, identity: str, draft_id: str, fields: Mapping[str, Any]
     ) -> PlanDraft: ...
 
-    async def commission(self, tenant: Tenant, identity: str, draft_id: str) -> Plan: ...
+    async def commission(
+        self, tenant: Tenant, identity: str, draft_id: str, *, rechecked: bool = False
+    ) -> Plan: ...
 
 
 class CatalogueUseActs(Protocol):

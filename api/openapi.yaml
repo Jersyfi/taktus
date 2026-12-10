@@ -2734,7 +2734,10 @@ paths:
         the same act, and named in the answer (ADR-0292). A draft that describes a process hands its goal
         to the describe process, and the answer names that run (ADR-0290). A draft that carries an administrative
         act carries it out by the same act, with your identity as its actor, and is refused with 403 when
-        your roles do not hold the right the act needs by hand (ADR-0296).
+        your roles do not hold the right the act needs by hand (ADR-0296). Its first call answers `428`
+        with a key check that reads the commissioning back; call again with `check` and your account `key`,
+        within five minutes, and it is commissioned. A wrong key is refused with `403` and nothing is
+        done (ADR-0342).
       operationId: commission_plans__draft_id__commission_post
       parameters:
       - name: draft_id
@@ -2763,6 +2766,14 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/PlanKeyBody'
+              - type: 'null'
+              title: Body
       responses:
         '200':
           description: The commissioned plan.
@@ -2771,6 +2782,10 @@ paths:
               schema: {}
         '403':
           description: Your roles do not hold the act's right.
+          content:
+            application/problem+json: {}
+        '428':
+          description: Your account key is asked again for this act.
           content:
             application/problem+json: {}
         '400':
@@ -7946,6 +7961,10 @@ paths:
           content:
             application/json:
               schema: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
+          content:
+            application/problem+json: {}
         '401':
           description: No account key, or one that proves no identity.
           content:
@@ -7989,6 +8008,10 @@ paths:
           content:
             application/problem+json: {}
           description: Conflict
+        '403':
+          description: Your roles do not hold tenant.administer.
+          content:
+            application/problem+json: {}
         '401':
           description: No account key, or one that proves no identity.
           content:
@@ -8034,6 +8057,10 @@ paths:
           description: The request is not in a state that allows it.
           content:
             application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
+          content:
+            application/problem+json: {}
         '401':
           description: No account key, or one that proves no identity.
           content:
@@ -8047,12 +8074,15 @@ paths:
       tags:
       - data protection
       summary: Carry a prepared request out
-      description: You carry the request out and state that you checked the requester's identity; without
-        the statement nothing happens. The holdings are found again first, and a request whose holdings
-        changed since it was prepared is refused. An erasure erases and verifies the ledger and every
-        erased run's provenance chain; an access or portability export is in the answer under `export`
-        and Taktus keeps no copy; a rectification is recorded as done by you at the source (ADR-0176 §1,
-        §3 to §5).
+      description: 'You carry the request out and state that you checked the requester''s identity; without
+        the statement nothing happens. The first call answers `428` with a key check that reads the act
+        back; call again with `check` and your account `key`, within five minutes, and the act runs. A
+        wrong key is refused with `403` and nothing is done; the third closes the check (ADR-0342 §2).
+        The holdings are found again first, and a request whose holdings changed since it was prepared
+        is refused. An erasure erases and verifies the ledger and every erased run''s provenance chain,
+        and keeps the subject only as its digest; an access or portability export is never in the answer:
+        `download` names it, for you to fetch once at `/export`; a rectification is recorded as done by
+        you at the source (ADR-0176 §1, §3 to §5).'
       operationId: confirm_subjects_requests__request_id__confirm_post
       parameters:
       - name: request_id
@@ -8082,12 +8112,78 @@ paths:
             application/json:
               schema:
                 title: Response Confirm Subjects Requests  Request Id  Confirm Post
+        '428':
+          description: Your account key is asked again for this act.
+          content:
+            application/problem+json: {}
         '404':
           description: No request of that identifier in your tenant.
           content:
             application/problem+json: {}
         '409':
           description: The request is not in a state that allows it.
+          content:
+            application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
+          content:
+            application/problem+json: {}
+        '401':
+          description: No account key, or one that proves no identity.
+          content:
+            application/problem+json: {}
+        '422':
+          description: A parameter does not validate.
+          content:
+            application/problem+json: {}
+  /subjects/requests/{request_id}/export:
+    post:
+      tags:
+      - data protection
+      summary: Fetch the export of a carried-out request, once
+      description: The access or portability export of a request you carried out, made again from the
+        same holdings and handed out only where its digest is the one the ledger recorded. The download
+        is yours alone, is fetched once, and ends fifteen minutes after the request was carried out. Taktus
+        keeps no copy (ADR-0176 §5, ADR-0342 §3).
+      operationId: export_subjects_requests__request_id__export_post
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Request Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportBody'
+      responses:
+        '200':
+          description: The export, as a JSON document.
+          content:
+            application/json:
+              schema:
+                title: Response Export Subjects Requests  Request Id  Export Post
+        '404':
+          description: No request of that identifier in your tenant.
+          content:
+            application/problem+json: {}
+        '409':
+          description: The request is not in a state that allows it.
+          content:
+            application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
           content:
             application/problem+json: {}
         '401':
@@ -8133,6 +8229,10 @@ paths:
             application/problem+json: {}
         '409':
           description: The request is not in a state that allows it.
+          content:
+            application/problem+json: {}
+        '403':
+          description: Your roles do not hold tenant.administer.
           content:
             application/problem+json: {}
         '401':
@@ -8521,6 +8621,18 @@ components:
       - contract
       - samples
       title: DraftBody
+    ExportBody:
+      properties:
+        download:
+          type: string
+          minLength: 1
+          title: Download
+          description: The download the carrying out named.
+      additionalProperties: false
+      type: object
+      required:
+      - download
+      title: ExportBody
     FieldsBody:
       properties:
         fields:
@@ -8655,6 +8767,26 @@ components:
       - budget
       title: PlacedKind
       description: What a unit holds. Every one of these belongs to exactly one unit (UC-1.4 §2).
+    PlanKeyBody:
+      properties:
+        check:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Check
+          description: 'For a draft that carries an administrative act: the key check the first call answered
+            with `428`; with `key`.'
+        key:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Key
+          description: Your account key, entered again for this one commissioning. Compared and forgotten.
+      additionalProperties: false
+      type: object
+      title: PlanKeyBody
     PrepareBody:
       properties:
         kind:
@@ -9203,6 +9335,20 @@ components:
           title: Identity Checked
           description: You checked that the person asking is the subject, or may act for them. Without
             it nothing is carried out.
+        check:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Check
+          description: The key check the first call answered with `428`; with `key`.
+        key:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Key
+          description: Your account key, entered again for this one act. Compared and forgotten.
       additionalProperties: false
       type: object
       required:

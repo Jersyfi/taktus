@@ -1,8 +1,8 @@
 // Data-protection requests and the processing evidence, as the HTTP surface answers them
 // (ADR-0176, UC-11.2): `GET`/`POST /subjects/requests`, `…/{id}/confirm`, `…/{id}/withdraw` and
-// `GET /evidence`. A request is prepared by anyone the surface admits and carried out by a person
-// who states that they checked the requester's identity; the page says back what will happen
-// before it sends the confirmation.
+// `GET /evidence`. A request is prepared and carried out by a person whose role holds
+// `tenant.administer`, who states that they checked the requester's identity and enters their
+// account key again; the page says back what will happen before it sends the confirmation.
 
 export type RequestKind = 'access' | 'rectification' | 'erasure' | 'portability';
 export type RequestState = 'prepared' | 'carried_out' | 'withdrawn';

@@ -151,6 +151,13 @@ make up
 release's objects back, but not its database's schema. Restore the database from the backup
 first, as `deploy/k8s/README.md`, section 11, *The restore, by hand*, describes.
 
+**A change of data that is not undone.** Migration `0115` replaces, in every data-protection
+request of kind *erasure* that was carried out, the subject's identifier by its digest
+(`sha256:` and 64 hexadecimal digits). A person who asked to be erased is then named nowhere in
+Taktus (ADR-0342). Neither the downgrade nor a later release brings the identifiers back. Only
+the backup of section 1 still holds them. Restoring that backup brings them back until the
+upgrade runs again; keep the backup as long as your retention rules allow, and no longer.
+
 ## 6. What a version number promises, and what is going away
 
 A release's number says what an upgrade may change (ADR-0220):
