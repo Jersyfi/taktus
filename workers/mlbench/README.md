@@ -15,7 +15,9 @@ python3 workers/mlbench/worker.py --port 9020
 Two files and no import from `src/taktus`: `worker.py` is the contract, `bench.py` the machine
 learning. It needs the libraries `requirements.txt` pins; in this repository they are the extra
 `mlbench` of `pyproject.toml`, at the same versions, which `make install` installs. Its own image
-is `Dockerfile` in this directory, built from the repository root.
+is `Dockerfile` in this directory, built from the repository root. The image
+applies Debian's security updates when it is built, so that a fix the distribution has
+published reaches the next build before the base image's tag is rebuilt with it (ADR-0173).
 
 The libraries are the owner's decision: the bench trains with scikit-learn and NumPy, DEC-0161,
 Option A.

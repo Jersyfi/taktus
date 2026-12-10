@@ -16,7 +16,9 @@ python3 workers/claudecode/worker.py --port 9010 --auth api-key
 
 `--auth` is required: `api-key` or `session`. Neither is assumed. Its own image is
 `Dockerfile` in this directory; the control plane reaches it through the execution port like
-any worker (`docs/architecture/contracts.md` §2.4).
+any worker (`docs/architecture/contracts.md` §2.4). The image
+applies Debian's security updates when it is built, so that a fix the distribution has
+published reaches the next build before the base image's tag is rebuilt with it (ADR-0173).
 
 ## What the agent does not do by itself, and what this worker does about it
 

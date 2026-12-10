@@ -179,6 +179,49 @@ def test_every_exception_to_the_scan_names_its_vulnerability_and_a_reason() -> N
     assert config["db"]["validate-age"] is True
 
 
+FROM_LINE = re.compile(r"^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$", re.IGNORECASE)
+UPGRADE = {"apt": "apt-get upgrade -y", "apk": "apk upgrade --no-cache"}
+
+
+def shipped_dockerfiles() -> list[Path]:
+    build = workflow()["jobs"]["build"]
+    return sorted({ROOT / e["dockerfile"] for e in build["strategy"]["matrix"]["include"]})
+
+
+def stages(dockerfile: Path) -> list[tuple[str, str, str]]:
+    """Each stage of a Dockerfile as (its name, what it starts from, its instructions)."""
+    found: list[tuple[str, str, list[str]]] = []
+    for line in dockerfile.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        start = FROM_LINE.match(line.strip())
+        if start:
+            found.append((start.group(2) or str(len(found)), start.group(1), []))
+        elif found:
+            found[-1][2].append(line)
+    return [(name, base, "\n".join(body)) for name, base, body in found]
+
+
+def test_every_shipped_stage_applies_its_distributions_security_updates() -> None:
+    """ADR-0173, amendment of 2026-12-10: a fix the distribution published reaches the next
+    build, whether or not the base image's tag has been rebuilt with it."""
+    for dockerfile in shipped_dockerfiles():
+        every = stages(dockerfile)
+        by_name = {name: (base, body) for name, base, body in every}
+        text = dockerfile.read_text(encoding="utf-8")
+        copied = set(re.findall(r"COPY\s+--from=(\S+)", text))
+        shipped = [name for name, _, _ in every if name not in copied]
+        assert shipped, dockerfile
+        for name in shipped:
+            chain, base = [], name
+            while base in by_name:
+                chain.append(by_name[base][1])
+                base = by_name[base][0]
+            manager = "apk" if "alpine" in base else "apt"
+            where = f"{dockerfile.relative_to(ROOT)}: stage {name} (from {base})"
+            assert any(UPGRADE[manager] in body for body in chain), where
+
+
 # --- the coding worker's agent, pinned (#116) ---------------------------------------------------
 
 AGENT_VERSION = ROOT / "workers" / "claudecode" / "agent-version"

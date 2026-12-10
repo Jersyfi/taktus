@@ -63,7 +63,9 @@ the driver at the exact versions `requirements.txt` names — the extra `browser
 `pyproject.toml`, which the tests run with — and the headless Chromium of that release.
 Playwright brings its own Node runtime, so the image scan judges the driver's release too: a
 driver is raised when its runtime carries a fixed high or critical vulnerability. That runtime
-needs `libatomic1`, which the image installs before the driver.
+needs `libatomic1`, which the image installs before the driver. The image
+applies Debian's security updates when it is built, so that a fix the distribution has
+published reaches the next build before the base image's tag is rebuilt with it (ADR-0173).
 
 ## Proven
 

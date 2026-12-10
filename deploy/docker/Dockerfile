@@ -46,7 +46,11 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 TAKTUS_STATE_DIR=/var/lib/tak
     TAKTUS_GALLERY_DIRECTORY=/app/blueprints/gallery
 # The user is pinned by number, 999: the chart runs the image as that number under runAsNonRoot
 # (deploy/k8s/chart/values.yaml, securityContext), and it must own what the image owns.
-RUN groupadd --system --gid 999 taktus \
+# The distribution's security fixes are applied at build time: they reach the archive days or
+# weeks before the base image's tag is rebuilt with them (ADR-0173 §2).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 999 taktus \
     && useradd --system --uid 999 --gid taktus --home-dir /app taktus \
     && mkdir -p /var/lib/taktus && chown taktus:taktus /var/lib/taktus
 WORKDIR /app
