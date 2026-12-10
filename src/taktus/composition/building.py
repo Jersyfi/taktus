@@ -26,7 +26,13 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from taktus.adapters.driving.rest.wiring import BuildRefused, PlanActs, ProposalActs, StartRefused
+from taktus.adapters.driving.rest.wiring import (
+    BuildRefused,
+    DemandRefused,
+    PlanActs,
+    ProposalActs,
+    StartRefused,
+)
 from taktus.components.command.application.service import PlanningError
 from taktus.components.command.application.service.conversations import (
     ConversationError,
@@ -44,7 +50,7 @@ from taktus.components.process.application.service.proposals import ProposalErro
 from taktus.components.process.domain.model import InvalidProcess, Proposal
 from taktus.components.reporting.domain.model import ProcessRef, Reader
 from taktus.components.reporting.domain.service import visibility
-from taktus.components.run.domain.model import DemandToAccept
+from taktus.components.run.domain.model import DemandToAccept, demand_in_words
 from taktus.composition.agent_surface import AgentSurface
 from taktus.ports.identity import Resolution
 
@@ -158,7 +164,24 @@ class BuildActs:
                 + _raise(given)
             )
         inputs = given.get("inputs") or {}
-        return f"Start {process}" + (f" with {_quote(inputs)}." if inputs else ".")
+        start = f"Start {process}" + (f" with {_quote(inputs)}." if inputs else ".")
+        return start + await self._demand_read(who, str(process), bool(given.get("accept_demand")))
+
+    async def _demand_read(self, who: Resolution, process: str, accepted: bool) -> str:
+        """What a start reads back of its estimated demand (ADR-0299 §1): an accepted demand is
+        stated, so the yes accepts what it read; a demand that needs much and is not accepted
+        refuses the act with the demand, so it is never accepted unseen."""
+        try:
+            shown = await self._agent.demand(who, process)
+        except StartRefused:
+            shown = None
+        if shown is None:
+            return ""  # nothing to state, so nothing is said to be accepted
+        if accepted:
+            return f" You accept its estimated demand: {demand_in_words(shown)}."
+        if shown["much"]:
+            raise DemandRefused(DemandToAccept(shown))
+        return ""
 
     async def propose(
         self, who: Resolution, act: str, arguments: Mapping[str, Any], channel: str
@@ -190,13 +213,15 @@ class BuildActs:
                 who, waiting.act, waiting.arguments, channel=waiting.channel
             )
         except BuildRefused as refused:
+            # A demand refused at the yes is settled as every refused act is: not done, with
+            # the demand named; to an agent, with the argument that accepts it.
+            said = (
+                refused.for_agent
+                if isinstance(refused, DemandRefused) and waiting.channel == AGENT
+                else str(refused)
+            )
             return await self._conversations.settle(
-                who.tenant,
-                who.identity,
-                act_id,
-                ActState.FAILED,
-                f"Not done: {refused}",
-                say=say,
+                who.tenant, who.identity, act_id, ActState.FAILED, f"Not done: {said}", say=say
             )
         return await self._conversations.settle(
             who.tenant, who.identity, act_id, ActState.DONE, outcome, links, say=say
@@ -219,9 +244,7 @@ class BuildActs:
         try:
             return await self._do(who, act, given, channel)
         except DemandToAccept as error:
-            raise BuildRefused(
-                f"{error}; seen the demand, ask again with accept_demand true"
-            ) from error
+            raise DemandRefused(error) from error
         except (PlanningError, ProposalError, StartRefused, ValueError, ValidationError) as error:
             raise BuildRefused(str(error)) from error
         except InvalidProcess as error:
@@ -259,7 +282,11 @@ class BuildActs:
             return f"Plan {plan.id} is commissioned.", links
         if act == "start_process":
             run = await self._agent.start(
-                who, given["process"], given.get("inputs") or {}, channel=channel
+                who,
+                given["process"],
+                given.get("inputs") or {},
+                channel=channel,
+                accept_demand=bool(given.get("accept_demand")),
             )
             return f"Run {run.id} of {given['process']} started.", {"run": run.id}
         acts = self._acts

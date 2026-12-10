@@ -73,13 +73,21 @@ class DemandToAccept(RunError):
     as `RunEngine.demand` gives it."""
 
     def __init__(self, shown: dict[str, Any]) -> None:
-        reaching = [f"{lim['limit']} ({lim['unit']})" for lim in shown["limits"] if lim["reaches"]]
         super().__init__(
-            f"the run is estimated at {shown['estimate']} ({shown['basis']}), which reaches "
-            f"{shown['share']:.0%} of what remains of {', '.join(reaching)}; it starts once the "
-            "person who commissions it accepts its estimated demand"
+            f"{demand_in_words(shown)}; it starts once the person who commissions it accepts its "
+            "estimated demand"
         )
         self.shown = shown
+
+
+def demand_in_words(shown: dict[str, Any]) -> str:
+    """A run's estimated demand, as `RunEngine.demand` gives it, in the words every surface
+    shows it in: the estimate, its basis, and the limits it reaches a share of (ADR-0299 §1)."""
+    said = f"the run is estimated at {shown['estimate']} ({shown['basis']})"
+    reaching = [f"{lim['limit']} ({lim['unit']})" for lim in shown["limits"] if lim["reaches"]]
+    if reaching:
+        said += f", which reaches {shown['share']:.0%} of what remains of {', '.join(reaching)}"
+    return said
 
 
 class RunExists(RunError):

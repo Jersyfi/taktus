@@ -463,7 +463,11 @@ role it would tie the core to a model stack and the removal test would be lost.
   `components/command/domain/model/conversation.py`); a conversation and its acts read back are
   `Conversation` (table `conversation`), kept by `application/service/conversations.py`. The
   acts are done by `composition/building.py` (`BuildActs`, the port `Building` of `wiring.py`)
-  over the plan dialogue, the acts on a proposal and the start command. A turn is
+  over the plan dialogue, the acts on a proposal and the start command. `start_process` and
+  `commission_plan` take `accept_demand`; without it a run that needs much is refused with its
+  demand (`DemandRefused` of `wiring.py`: in the person's words, or with the argument for an
+  agent). `start_process` is refused already at its read-back, and an accepted one reads back
+  the demand; `commission_plan` is refused when it is done (ADR-0299, DEC-0246). A turn is
   `composition/conversation.py`: `ConversationActs` (the port `Talking`; `/conversation` in
   `adapters/driving/rest/conversation.py`) keeps it and starts the process
   `TAKTUS_CONVERSATION_PROCESS` names, whose steps reach it through the loopback connector's
