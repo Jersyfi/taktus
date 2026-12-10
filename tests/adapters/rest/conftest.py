@@ -271,6 +271,8 @@ class Services:
     """The request path an accepted process proposal is handed to (ADR-0251 §1); None: this
     instance has none, and accepting is refused."""
     built_agent: AgentSurface | None = None
+    built_engine: RunEngine | None = None
+    """The run engine a person's answer to a waiting step goes through (ADR-0039 as amended)."""
     built_chains: ChainRuns | None = None
     """The chains across domains over this world's stores and a real run engine (ADR-0301)."""
     built_workspace: Workspace | None = None
@@ -321,6 +323,29 @@ class Services:
                 ids=self.ids,
             )
         return self.built_agent
+
+    @property
+    def step_answers(self) -> RunEngine:
+        """A person's answer to a waiting step, through a real run engine over this world's
+        stores, handing the run to a runner through `queue` (ADR-0039 as amended)."""
+        if self.built_engine is None:
+            if self.queue is None:
+                self.queue = MemoryQueue(self.persistence, self.clock, lease_seconds=60)
+            self.built_engine = RunEngine(
+                maturities=VERIFIED,
+                runs=self.runs,
+                work=self.persistence,
+                objects=self.objects,
+                ledger=self.ledger,
+                provenance=MemoryProvenanceStore(self.persistence),
+                workers=StaticWorkerPool([("worker.fake", FakeWorker())]),
+                clock=self.clock,
+                ids=self.ids,
+                telemetry=NoTelemetry(),
+                queue=self.queue,
+                connectors=StaticConnectorPool([]),
+            )
+        return self.built_engine
 
     @property
     def chains(self) -> ChainRuns:

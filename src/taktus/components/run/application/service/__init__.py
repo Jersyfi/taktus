@@ -5,7 +5,9 @@ from taktus.components.run.application.service.correct_result import (
 from taktus.components.run.application.service.execute_run import (
     CLAIM_LOST,
     SUSPECT,
+    Answered,
     AnswerParticipant,
+    AnswerStep,
     AskSteering,
     ConfirmSteps,
     DecideSteps,
@@ -32,6 +34,8 @@ __all__ = [
     "CLAIM_LOST",
     "SUSPECT",
     "AnswerParticipant",
+    "AnswerStep",
+    "Answered",
     "AskSteering",
     "ConfirmSteps",
     "CorrectResult",

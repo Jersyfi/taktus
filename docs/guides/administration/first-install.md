@@ -331,7 +331,8 @@ The web app then shows your process as a **proposal**: a version that does not r
 *Rehearse*. A **rehearsal** runs the process once and acts on nothing outside Taktus. The page
 shows each step as the rehearsal reaches it. Once the rehearsal has finished, `make start`'s
 clock stops and prints the time. *Commission version 1* makes the process live: from then on it
-runs on its schedule, and you confirm each step.
+runs on its schedule, and you confirm each step. A step that waits for you is listed under
+*Waits for you* on the start page; its link opens the run's page, where *Confirm* starts it.
 
 A gallery process reaches nothing outside Taktus: it writes a text you read in the web app.
 Connecting your own systems comes afterwards (section 7.2). The gallery is never required:
@@ -358,8 +359,14 @@ docker compose -f deploy/docker/compose.yml exec taktus taktusctl submit --proce
 ```
 
 It prints the run's identifier, in the form `run_…`; that is `<run>`. In the web app, open the
-process *First process* and its run. The run's page names the step that waits for you. Confirm
-the steps one after the other, each once the run's page shows it waiting:
+process *First process* and its run, or the step's entry under *Waits for you*. The run's page
+names the step that waits for you, under *Waits for you*, with the control *Confirm*. Confirm
+the steps one after the other, each once the run's page shows it waiting. The page says the
+answer beside the control, and the next step appears there once the run reaches it.
+
+The control is shown only to the person a step waits for: here `idn_admin`, on whose behalf the
+run acts. A step that names a role waits for a person of that role instead. The command line
+confirms the same steps, as the operator who runs it:
 
 ```bash
 docker compose -f deploy/docker/compose.yml exec taktus taktusctl submit --process examples/processes/first-process.yaml --identity idn_admin --tenant <tenant> --resume <run> --approve greet
@@ -387,7 +394,8 @@ where `<pod>` is the name `kubectl -n taktus get pods -l taktus-role=all` prints
 `taktusctl bundle check` holds the bundle to the rules registration holds it to, and changes
 nothing. It also names three rules it does not check; registration checks those. The third
 command registers the process and starts a run. A process at level 2 then waits at its first
-step, and is confirmed as in section 7.1, with `--process /tmp/<your-bundle>.yaml`.
+step, and is confirmed as in section 7.1: on the run's page, or on the command line with
+`--process /tmp/<your-bundle>.yaml`.
 
 The processes of a business domain come as a **blueprint**: a set of bundles under
 `blueprints/<domain>/processes/`. The blueprint `software-operations` describes the operation
