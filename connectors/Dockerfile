@@ -27,7 +27,11 @@ RUN uv export --frozen --no-emit-project --only-group connectors -o requirements
 
 FROM python:3.13-slim-bookworm AS base
 ENV PATH="/opt/connector/bin:$PATH" PYTHONPATH=/app PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-RUN groupadd --system --gid 999 connector \
+# The distribution's security fixes are applied at build time: they reach the archive days or
+# weeks before the base image's tag is rebuilt with them (ADR-0173 §2).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 999 connector \
     && useradd --system --uid 999 --gid connector --home-dir /app connector \
     && mkdir -p /app/taktus_connectors
 COPY --from=build /opt/connector /opt/connector

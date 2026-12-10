@@ -50,7 +50,9 @@ convention of the execution port (`docs/architecture/contracts.md` §2.4) — an
 takes them as the defaults of `--port` and `--state-dir`; the state directory is what
 outlives a job, so that a resumed assignment finds its checkpoint in a new unit. Its own
 image is `Dockerfile` in this directory (`docker build -f workers/script/Dockerfile .`),
-listening on `0.0.0.0:9000` with its state under `/var/lib/taktus/unit`.
+listening on `0.0.0.0:9000` with its state under `/var/lib/taktus/unit`. The image
+applies Debian's security updates when it is built, so that a fix the distribution has
+published reaches the next build before the base image's tag is rebuilt with it (ADR-0173).
 
 ## What an assignment does
 

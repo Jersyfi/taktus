@@ -16,6 +16,8 @@ changing one, changes neither the control plane's image nor another connector's.
 — the `connectors` group of `pyproject.toml`, installed from `uv.lock` with its hashes — and the
 serving library, `taktus_connectors/serving.py`. A stage adds its own connector's directory and
 nothing else. Its entry point is the connector's module; the arguments are the connector's.
+The base applies Debian's security updates when it is built, so that a fix the distribution has
+published reaches the next build before the base image's tag is rebuilt with it (ADR-0173).
 
     docker build -f connectors/Dockerfile --target github -t taktus-connector-github .
     docker run --rm -p 9100:9100 taktus-connector-github --host 0.0.0.0 --port 9100 ...

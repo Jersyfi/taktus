@@ -214,7 +214,9 @@ credential the operator supplies.
 
 `Dockerfile` in this directory builds the worker's own image, `taktus-worker-codex`: Python for
 the worker, git, `make`, `uv`, and the agent. A release pushes it with every other image
-(`.github/workflows/images.yml`).
+(`.github/workflows/images.yml`). The image
+applies Debian's security updates when it is built, so that a fix the distribution has
+published reaches the next build before the base image's tag is rebuilt with it (ADR-0173).
 
     docker build -f workers/codex/Dockerfile -t taktus-worker-codex .
 

@@ -13,7 +13,11 @@ FROM python:3.13-slim-bookworm
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
     TAKTUS_UNIT_PORT=9000 TAKTUS_UNIT_STATE_DIR=/var/lib/taktus/unit
 COPY workers/mlbench/requirements.txt /tmp/requirements.txt
-RUN pip install --no-deps -r /tmp/requirements.txt \
+# The distribution's security fixes are applied at build time: they reach the archive days or
+# weeks before the base image's tag is rebuilt with them (ADR-0173 §2).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-deps -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
     && groupadd --system unit && useradd --system --gid unit --home-dir /app unit \
     && mkdir -p /app /var/lib/taktus/unit && chown -R unit:unit /app /var/lib/taktus

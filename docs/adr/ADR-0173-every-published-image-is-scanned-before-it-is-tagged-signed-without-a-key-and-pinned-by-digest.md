@@ -133,6 +133,25 @@ characters. A commit hash names one commit and is never pushed twice.
 - The workflow needs `id-token: write` in the job that signs. It needs no other permission than
   before, and no secret.
 
+## Amendment — every image applies its distribution's security updates (2026-12-10)
+
+§2 said that every build pulls its base image fresh, so that a fix published upstream reaches
+the next build. That holds only once the base image's tag has been rebuilt with the fix. On
+2026-12-10 it had not: `python:3.13-slim-bookworm` still carried `zlib1g`, `libpam*`,
+`util-linux` and `libc6` at versions with fixed high-severity vulnerabilities (CVE-2026-85091,
+CVE-2025-6020, CVE-2026-53613, CVE-2026-53615, CVE-2026-136270). The Debian security archive
+had published every fix. The scan therefore failed every Debian-based image on `main`, for a
+fix any build could already have taken.
+
+Every image's final stage now applies its distribution's updates when it is built:
+`apt-get upgrade` on Debian, `apk upgrade` on Alpine, as the backup's image already did. A fix
+then reaches the next build when the distribution publishes it, not when the base image's
+maintainer rebuilds the tag. `tests/governance/test_image_workflow.py` holds every shipped
+Dockerfile to it.
+
+The image's content now depends on the day it was built, as well as on its base image. The digest
+the workflow records still pins exactly what was scanned and signed.
+
 ## Where this promise ends
 
 - **The scan knows what the databases know.** A vulnerability not yet published, or in a
@@ -152,3 +171,6 @@ characters. A commit hash names one commit and is never pushed twice.
   the development instance; nothing here deploys it.
 - **The proof image can stop proving.** Should the databases ever drop the findings of
   `alpine:3.10.0`, the proof job fails, and a person names another known-vulnerable image.
+- **The distribution's updates cover the distribution's packages.** See the amendment above:
+  what a package manager installs is brought up to date; a binary the base image carries
+  outside it, such as its Python, is not.
