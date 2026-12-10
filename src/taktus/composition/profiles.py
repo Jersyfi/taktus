@@ -24,7 +24,7 @@ from taktus.components.process.application.service.streams import ValueStreams
 from taktus.components.process.domain.model import Process, ProcessVersion
 from taktus.components.reporting.domain.service import profiles as views
 from taktus.components.run.application.query.blocked_time import BlockedTime
-from taktus.components.run.domain.model import Run, StepState
+from taktus.components.run.domain.model import Run, StepState, public
 from taktus.ports.clock import Clock
 from taktus.ports.persistence import Mark, Queried, Repository, Tenant, UnitOfWork
 from taktus.shared.v1 import Method
@@ -154,7 +154,7 @@ class RoleProfiles:
         while True:
             async with self._work.transaction(tenant):
                 page = await self._runs.newest(tenant, limit=PAGE, after=after)
-            for run in page:
+            for run in public(page):  # no turn counts (ADR-0325 §7)
                 if run.created_at < since:
                     return _counted(counted)
                 process = run.process_version.split("@", 1)[0]

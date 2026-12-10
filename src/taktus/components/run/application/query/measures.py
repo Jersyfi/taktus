@@ -25,7 +25,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from taktus.components.run.domain.model import Run, StepRun, StepState
+from taktus.components.run.domain.model import Run, StepRun, StepState, public
 from taktus.components.run.domain.model.work import resolve, resolve_inputs
 from taktus.components.run.domain.service import maturation
 from taktus.components.run.domain.service.maturation import Case, Measures
@@ -75,7 +75,8 @@ class StepMeasures:
         """Every step with its cases, ordered by process version and step; each step's cases
         ordered by run."""
         async with self._work.transaction(tenant):
-            runs = list(await self._runs.list(tenant))
+            # A turn of a person's conversation is never a case (ADR-0325 §7).
+            runs = public(await self._runs.list(tenant))
             entries = list(await self._ledger.of_kinds(tenant, {maturation.CORRECTED}))
         corrections: dict[tuple[str, str], str] = {}
         for entry in entries:

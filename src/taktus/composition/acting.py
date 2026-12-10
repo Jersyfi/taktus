@@ -129,7 +129,8 @@ class ActingReads:
         """None where the run does not exist or is one the reader may not see."""
         async with self._work.transaction(tenant):
             run = await self._runs.get(tenant, run_id)
-            if run is None or run.process_version.split("@", 1)[0] not in visible:
+            # A turn of a person's conversation is seen by no reader (ADR-0325 §7).
+            if run is None or run.private or run.process_version.split("@", 1)[0] not in visible:
                 return None
             own = next(
                 (p for p in await self._provenance.of_run(tenant, run_id) if p.step_id == step_id),

@@ -167,6 +167,7 @@ from taktus.components.reporting.application.service import (
     StepTraces,
 )
 from taktus.components.reporting.domain.model import OwnerChannel, PendingAct
+from taktus.components.reporting.domain.service import visibility
 from taktus.components.run.application.query import (
     BlockedTime,
     ProvenanceQuery,
@@ -199,7 +200,7 @@ from taktus.composition.change_in_channel import ChangeInChannel
 from taktus.composition.conformance import InstanceSuites, worker_suites
 from taktus.composition.contents import StepContents
 from taktus.composition.control import TaskControl
-from taktus.composition.conversation import ConversationActs, ConversationInChat
+from taktus.composition.conversation import ConversationActs, ConversationInChat, mark_earlier_turns
 from taktus.composition.deadlines import Deadlines
 from taktus.composition.decisions import DecisionWiring, decision_wiring
 from taktus.composition.defects import (
@@ -1335,6 +1336,16 @@ async def wire(
             )
             # The acts of building for a person's own agent, and Taktus's own conversation,
             # whose every turn is a run of the process the operator names (ADR-0324, ADR-0325).
+            # That process is private: its runs are seen by no reader, on every path that asks
+            # the one predicate (ADR-0325 §7).
+            visibility.keep_private(
+                () if settings.conversation_process is None else (settings.conversation_process,)
+            )
+            if settings.conversation_process is not None:
+                # Turns stored before the mark are marked now, before anything serves.
+                await mark_earlier_turns(
+                    await tenants.served(), runs, persistence, settings.conversation_process
+                )
             conversations = Conversations(
                 PostgresRepository(persistence, Conversation), ledger, persistence, clock, ids
             )

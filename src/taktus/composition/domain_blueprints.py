@@ -71,7 +71,7 @@ from taktus.components.process.application.service.proposals import (
 from taktus.components.process.application.service.register_version import parse_bundle
 from taktus.components.process.domain.model import InvalidProcess, ProcessVersion
 from taktus.components.process.domain.service.bundle import next_version
-from taktus.components.run.domain.model import Run
+from taktus.components.run.domain.model import Run, public
 from taktus.composition.shipped import load
 from taktus.ports.clock import Clock, Identifiers
 from taktus.ports.persistence import Repository, Tenant, UnitOfWork
@@ -512,7 +512,7 @@ class DomainBlueprints:
 
     async def figures(self, tenant: Tenant, instance: DomainInstance) -> DomainFigures:
         async with self._work.transaction(tenant):
-            runs = list(await self._runs.list(tenant))
+            runs = public(await self._runs.list(tenant))  # no turn counts (ADR-0325 §7)
         return rules.figures(
             instance,
             ((r.process_version.rpartition("@")[0], str(r.state), r.rehearsal) for r in runs),

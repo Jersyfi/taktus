@@ -29,7 +29,7 @@ from taktus.components.catalog.domain.model import (
 from taktus.components.catalog.domain.service import shares as rules
 from taktus.components.identity.application.service.structure import OrganisationStructure
 from taktus.components.identity.domain.model.structure import PlacedKind
-from taktus.components.run.domain.model import Run
+from taktus.components.run.domain.model import Run, public
 from taktus.components.run.ports import CallerCall
 from taktus.ports.clock import Clock
 from taktus.ports.identity import IdentityResolver
@@ -131,7 +131,7 @@ class CatalogueUse:
     async def of(self, tenant: Tenant, kind: ShareKind, subject: str, viewer: str) -> rules.Use:
         if kind is ShareKind.SKILL:
             async with self._work.transaction(tenant):
-                runs = list(await self._runs.list(tenant))
+                runs = public(await self._runs.list(tenant))  # no turn counts (ADR-0325 §7)
             calls = [
                 rules.Call(run_id=r.id, org_unit=r.org_unit, identity=r.identity)
                 for r in runs
@@ -152,6 +152,8 @@ class CatalogueUse:
         calls = []
         for entry in mine:
             run = placed.get(entry.refs.run_id or "")
+            if run is not None and run.private:
+                continue  # no turn counts (ADR-0325 §7)
             calls.append(
                 rules.Call(
                     run_id=entry.refs.run_id or "",

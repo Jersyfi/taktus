@@ -1072,6 +1072,8 @@ class Evaluations:
             )
         if run is None or run.rehearsal or version is None or version.evaluation is None:
             return None
+        if run.private:  # a turn of a person's conversation is never a case (ADR-0325 §7)
+            return None
         if step_id not in version.evaluation.scored_steps:
             return None
         content = await self._objects.get(digest)

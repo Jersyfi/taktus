@@ -263,7 +263,12 @@ from taktus.components.run.domain.model import (
     select,
 )
 from taktus.components.run.domain.model.block import Account, Awaited, OpenBlock
-from taktus.components.run.domain.model.run import IN_FLIGHT, TAKEOVER_RESULT, TAKEOVER_STATE
+from taktus.components.run.domain.model.run import (
+    IN_FLIGHT,
+    TAKEOVER_RESULT,
+    TAKEOVER_STATE,
+    public,
+)
 from taktus.components.run.domain.model.stop import process_of
 from taktus.components.run.domain.model.work import PREDICT, SKILLS
 from taktus.components.run.domain.service import (
@@ -506,6 +511,8 @@ class StartRun:
     engine's configured margin."""
     rehearsal: bool = False
     """A rehearsal: no outward connector operation acts (ADR-0030)."""
+    private: bool = False
+    """A turn of a person's conversation: the run is seen by no reader (ADR-0325 §7)."""
     run_id: str | None = None
     """The run's identifier when the caller derives it — a trigger's firing does, so that the
     same firing names the same run. A run that exists under it is never created again:
@@ -1186,6 +1193,7 @@ class RunEngine:
             if self._deadlines is None
             else await self._deadlines.declared(command.tenant, command.process_version),
             rehearsal=command.rehearsal,
+            private=command.private,
             bindings=dict(command.bindings),
             skills=await self._pinned(command),
             profile=command.profile,
@@ -5010,7 +5018,8 @@ class RunEngine:
                     raise UnknownRun(f"run {run_id!r} is not known")
                 runs = [found]
             else:
-                stored = list(await self._runs.list(tenant))
+                # A turn of a person's conversation is not shown in a process's use (ADR-0325 §7).
+                stored = public(await self._runs.list(tenant))
                 runs = [r for r in stored if process_of(r.process_version) == process]
         now = self._clock.now()
         month = f"{now:%Y-%m}"

@@ -62,7 +62,9 @@ class StepQueries:
         run = await self._records.run(reader.tenant, run_id)
         if run is None or not any(s.id == step_id for s in run.steps):
             return None
-        ref = RunRef(id=run.id, tenant=run.tenant, process_version=run.process_version)
+        ref = RunRef(
+            id=run.id, tenant=run.tenant, process_version=run.process_version, private=run.private
+        )
         if not visibility.may_see(reader, ref):
             return None
         async with self._work.transaction(reader.tenant):
