@@ -13,7 +13,9 @@ surface (#448, ADR-0149).
 
 Each needs an account key in `Authorization: Bearer`, or the web app's session. A trial of
 another tenant, or one that does not exist, is answered `404` alike, and so is a case naming a
-process the reader may not see (UC-6.4). Starting a trial and declining an offer prepare a change
+process the reader may not see (UC-6.4). A trial with a case of a process the reader may not see
+is left out of the list and answered `404` alike: its report sums those runs into every
+candidate's figures, so no part of it can be shown without telling what is hidden (UC-6.10). Starting a trial and declining an offer prepare a change
 of the model a process's steps reach, so each needs the right registering a version needs,
 `process.approve`, asked as registration asks it (UC-7.3, ADR-0257 §2). Starting one binds no
 model: the choice stays the person's act (M3.12, M3.14).
@@ -28,10 +30,16 @@ from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from taktus.adapters.driving.rest.guards import hidden_process, not_approving
+from taktus.adapters.driving.rest.guards import hidden_process, not_approving, sees_process
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
-from taktus.components.accounting.application.service import OCCASIONS, NamedCase, TrialError
+from taktus.components.accounting.application.service import (
+    OCCASIONS,
+    NamedCase,
+    Trial,
+    TrialError,
+    TrialRead,
+)
 from taktus.ports.identity import Resolution
 
 type Authenticated = Callable[[RestServices, str | None], Awaitable[Resolution | None]]
@@ -89,6 +97,24 @@ def _refused(error: TrialError) -> JSONResponse:
     return problem(status, str(error), kind=error.kind)
 
 
+def processes_of(trial: Trial) -> set[str]:
+    """Every process a trial's cases name: those it ran and those it left out. A case's key is
+    `<process>/<case>` (ADR-0149 §1)."""
+    found = {case.process_version.rsplit("@", 1)[0] for case in trial.cases}
+    found.update(key.split("/", 1)[0] for key in trial.left_out)
+    for cases in trial.runs.values():
+        found.update(key.split("/", 1)[0] for key in cases)
+    return found
+
+
+def readable(who: Resolution, trial: Trial, read: TrialRead | None = None) -> bool:
+    """Whether the reader may see every process the trial's report sums (UC-6.4 §2)."""
+    named = processes_of(trial)
+    if read is not None:
+        named.update(v.process for v in read.validations)
+    return all(sees_process(who, process) for process in named)
+
+
 def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
     routes = APIRouter(tags=["trials"])
     common: dict[int | str, dict[str, Any]] = {
@@ -110,7 +136,7 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         offered = await services.trials.offers(who.tenant)
         return JSONResponse(
             {
-                "trials": [t.document() for t in found],
+                "trials": [t.document() for t in found if readable(who, t)],
                 "offers": [o.document() for o in offered],
             }
         )
@@ -222,6 +248,8 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
             found = await services.trials.read(who.tenant, trial_id)
         except TrialError as error:
             return _refused(error)
+        if not readable(who, found.trial, found):
+            return _refused(TrialError("unknown", f"no trial {trial_id!r}"))
         return JSONResponse(found.document())
 
     return routes

@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from taktus.adapters.driving.rest.checks import CheckRefused, asked
 from taktus.adapters.driving.rest.checks import refused as key_refused
-from taktus.adapters.driving.rest.guards import sees_process
+from taktus.adapters.driving.rest.guards import hidden_process, sees_process
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
 from taktus.components.command.application.service import (
@@ -194,6 +194,10 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        if body.describes is not None and (hidden := hidden_process(who, body.describes)):
+            # A process the reader may not see is absent here as on every route (UC-6.4 §2):
+            # no draft proposes a version of it.
+            return hidden
         try:
             draft = await services.planning.open(
                 who.tenant,
@@ -263,6 +267,9 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         who = await authenticated(services, authorization)
         if who is None:
             return problem(401, NEEDS_KEY)
+        named = body.fields.get("describes")
+        if isinstance(named, str) and (hidden := hidden_process(who, named)):
+            return hidden
         try:
             draft = await services.planning.set(who.tenant, who.identity, draft_id, body.fields)
         except (PlanningError, ValueError, ValidationError) as error:
@@ -307,6 +314,13 @@ def router(services: RestServices, authenticated: Authenticated) -> APIRouter:
         if who is None:
             return problem(401, NEEDS_KEY)
         given = body or PlanKeyBody()
+        try:
+            described = (await services.planning.get(who.tenant, who.identity, draft_id)).describes
+        except PlanningError as error:
+            return refusal(error)
+        if described is not None and (hidden := hidden_process(who, described)):
+            # The structure may have moved the process out of the reader's sight since.
+            return hidden
         try:
             part = await services.planning.carried_act(who.tenant, who.identity, draft_id)
         except PlanningError as error:

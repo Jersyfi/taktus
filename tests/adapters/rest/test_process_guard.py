@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import httpx
 
+from taktus.components.accounting.application.service import Trial
 from taktus.components.identity.domain.model import Right
 from taktus.components.identity.domain.model.structure import PlacedKind
 
@@ -204,3 +205,78 @@ async def test_where_no_role_holds_a_right_of_a_process_the_acts_stay_open_as_re
         headers=bearer(anyone),
     )
     assert started.status_code == 201 and len(trials.started) == 1
+
+
+async def test_a_plan_describing_a_hidden_process_is_answered_as_absent(client: Client) -> None:
+    """`describes` names the process a commissioned plan proposes a version of (ADR-0290). One
+    the reader may not see is absent on opening, on setting the field and on commissioning: no
+    draft of that person proposes a version of it (UC-6.4 §2)."""
+    http, given, base = client
+    await register(given, bundle("1"))
+    seeing, blind = await two_teams(given)
+    said = {"said": "invoices are approved twice", "describes": "invoices"}
+
+    refused = await http.post(f"{base}/plans", json=said, headers=bearer(blind))
+    assert refused.status_code == 404, refused.text
+    assert refused.json()["detail"] == "no process 'invoices'"
+    assert (await http.get(f"{base}/plans", headers=bearer(blind))).json()["plans"] == []
+
+    opened = await http.post(f"{base}/plans", json={"said": "a plan"}, headers=bearer(blind))
+    assert opened.status_code == 201, opened.text
+    draft = opened.json()["draft"]["id"]
+    patched = await http.patch(
+        f"{base}/plans/{draft}", json={"fields": {"describes": "invoices"}}, headers=bearer(blind)
+    )
+    assert patched.status_code == 404 and patched.json()["detail"] == "no process 'invoices'"
+    shown = (await http.get(f"{base}/plans/{draft}?mode=expert", headers=bearer(blind))).json()
+    assert shown["draft"].get("describes") is None, "the field was not set"
+
+    mine = await http.post(f"{base}/plans", json=said, headers=bearer(seeing))
+    assert mine.status_code == 201, "the person who sees the process plans its next version"
+    new = await http.post(
+        f"{base}/plans", json={**said, "describes": "dunning"}, headers=bearer(blind)
+    )
+    assert new.status_code == 201, "a process nobody has yet stays a new one to describe"
+
+    # The structure moves the process out of the planner's sight before the commissioning.
+    structure = given.identity.structure
+    assert structure is not None
+    await structure.place(TENANT, PlacedKind.PROCESS, "invoices", "sales", by="idn_admin")
+    commissioned = await http.post(
+        f"{base}/plans/{mine.json()['draft']['id']}/commission", json={}, headers=bearer(seeing)
+    )
+    assert commissioned.status_code == 404, commissioned.text
+    assert commissioned.json()["detail"] == "no process 'invoices'"
+
+
+class HiddenTrials(Trials):
+    """A trial whose evaluation cases include one of `invoices`."""
+
+    def trial(self) -> Trial:
+        return (
+            super()
+            .trial()
+            .model_copy(
+                update={"runs": {"model.fake": {"replies/late": "r-1", "invoices/twice": "r-2"}}}
+            )
+        )
+
+
+async def test_a_trial_of_a_hidden_process_is_left_out_and_absent(client: Client) -> None:
+    """A trial's report sums every case's run into each candidate's figures. One with a case of
+    a process the reader may not see is left out of the list and answered as absent; the
+    person who sees every process it names reads it."""
+    http, given, base = client
+    given.tried = HiddenTrials()
+    seeing, blind = await two_teams(given)
+    listed = (await http.get(f"{base}/trials", headers=bearer(blind))).json()
+    assert listed["trials"] == [] and listed["offers"], "offers name no process"
+    hidden = await http.get(f"{base}/trials/trl_1", headers=bearer(blind))
+    absent = await http.get(f"{base}/trials/trl_9", headers=bearer(blind))
+    assert hidden.status_code == absent.status_code == 404
+    assert hidden.json()["detail"] == "no trial 'trl_1'"
+    assert "invoices" not in hidden.text
+
+    shown = (await http.get(f"{base}/trials", headers=bearer(seeing))).json()
+    assert [t["id"] for t in shown["trials"]] == ["trl_1"]
+    assert (await http.get(f"{base}/trials/trl_1", headers=bearer(seeing))).status_code == 200
