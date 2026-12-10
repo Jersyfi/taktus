@@ -25,6 +25,28 @@
 	const thinking = $derived(view.thinking !== null);
 	const closed = $derived(!view.available || busy || thinking);
 
+	// On a phone the form sits above the bottom bar, and above the on-screen keyboard while it is
+	// open: the keyboard covers the bottom of the page without making it shorter, so its height is
+	// read from the visual viewport and handed to the style as `--keyboard` (09c D2).
+	let section: HTMLElement | undefined = $state();
+	$effect(() => {
+		const viewport = typeof window === 'undefined' ? undefined : window.visualViewport;
+		if (!viewport || !section) return;
+		const at = section;
+		const place = () => {
+			const covered = innerHeight - viewport.height - viewport.offsetTop;
+			const keyboard = Math.abs(viewport.scale - 1) < 0.01 ? Math.max(0, Math.round(covered)) : 0;
+			at.style.setProperty('--keyboard', `${keyboard}px`);
+		};
+		place();
+		viewport.addEventListener('resize', place);
+		viewport.addEventListener('scroll', place);
+		return () => {
+			viewport.removeEventListener('resize', place);
+			viewport.removeEventListener('scroll', place);
+		};
+	});
+
 	function submit() {
 		const said = text.trim();
 		if (!said || closed) return;
@@ -33,7 +55,7 @@
 	}
 </script>
 
-<section class="ask" aria-labelledby="ask-title">
+<section class="ask" aria-labelledby="ask-title" bind:this={section}>
 	<p class="eyebrow">Conversation · yours alone</p>
 	<h1 id="ask-title">Ask Taktus</h1>
 	<p class="muted">Say what you want done. Taktus proposes; nothing happens until you say yes.</p>
@@ -111,6 +133,8 @@
 
 <style>
 	.ask {
+		/* How much of the page the on-screen keyboard covers; the script sets it on a phone. */
+		--keyboard: 0px;
 		display: grid;
 		gap: var(--sp-150);
 		max-width: 48rem;
@@ -218,6 +242,13 @@
 	@media (max-width: 40rem) {
 		.turn {
 			max-width: 100%;
+		}
+	}
+	/* A phone: the frame's bottom bar is fixed over the end of the page; the form stays above
+	   it, and above the on-screen keyboard while that is open (UC-13.7 §2). */
+	@media (max-width: 599px) {
+		.say {
+			bottom: max(var(--keyboard), var(--layout-bottombar-height));
 		}
 	}
 </style>
