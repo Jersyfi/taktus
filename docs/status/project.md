@@ -21,6 +21,12 @@ seven errors after 26 minutes on the owner's machine: two `docker build` runs hu
 and a hung build names where it stopped. Measured on the owner's machine: a healthy run costs
 the same, about 3½ minutes; a hang costs 120 s instead of 600 or 900.
 
+**`make web-smoke` opens every route of the web app in a browser** (NTC-0303, ADR-0341). Stage 0
+of the web-app concept of 2026-12-09 added the lane `web-smoke`: an instance built from the
+checkout, two identities, all 49 routes at two widths with the content security policy in
+report-only mode. The policy itself is served from the same change, and a report of it fails
+the lane.
+
 **On 2026-10-01 the audit of the register came back**, and the owner's answers DEC-0040 to
 DEC-0043 were recorded first and then encoded. A decision under that rule states how it follows
 its source, and between two options both consistent with the sources it takes the stricter in

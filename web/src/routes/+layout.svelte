@@ -152,7 +152,7 @@
 {/snippet}
 
 {#if !alone}
-<header class="bar">
+<header class="bar" class:raised={account}>
 	<button
 		class="square menu"
 		type="button"
@@ -311,6 +311,12 @@
 		background: var(--bg-glass);
 		backdrop-filter: saturate(1.4) blur(14px);
 		border-bottom: var(--bw-hairline) solid var(--border-subtle);
+	}
+	/* The open account menu is a menu anchored to its button: the bar that holds it rises to the
+	   popover layer, above the clear scrim that closes it, so that a pointer reaches its buttons.
+	   Inside the bar's sticky layer the menu could never rise above the scrim (09a D1). */
+	.bar.raised {
+		z-index: var(--z-popover);
 	}
 	@supports not (backdrop-filter: blur(1px)) {
 		.bar {

@@ -20,10 +20,15 @@ from fastapi import APIRouter, Header
 from fastapi.responses import Response
 
 from taktus.adapters.driving.rest.autonomy import autonomy_processes
-from taktus.adapters.driving.rest.operation import newest_daily, summary
+from taktus.adapters.driving.rest.operation import (
+    is_open,
+    newest_daily,
+    summary,
+    visible_incidents,
+    visible_signals,
+)
 from taktus.adapters.driving.rest.problems import MEDIA_TYPE, problem
 from taktus.adapters.driving.rest.wiring import RestServices
-from taktus.components.governance.domain.model import IncidentState
 from taktus.components.reporting.domain.model import (
     CountedRuns,
     ProcessRef,
@@ -99,16 +104,8 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
     addressed = await services.decision_queries.addressed_to(tenant, reader.identity)
     owner = await services.owner_reports.may_read(tenant, reader.identity)
     reports: Sequence[Report] = await services.owner_reports.reports(tenant) if owner else ()
-    incidents = [
-        i
-        for i in await services.operation.incidents(tenant)
-        if visibility.may_see_process(reader, ProcessRef(id=i.process_id, tenant=i.tenant))
-    ]
-    judged = [
-        j
-        for c, j in await services.operation.signals(tenant)
-        if visibility.may_see_process(reader, ProcessRef(id=c.process, tenant=c.tenant))
-    ]
+    incidents = await visible_incidents(services, reader)
+    judged = [j for _, j in await visible_signals(services, reader, owner)]
     alerted = await services.operation.alerts(tenant) if owner else None
     operation = summary(
         tenant,
@@ -168,11 +165,13 @@ async def _today(services: RestServices, reader: Reader) -> dict[str, Any]:
     return {
         "overview": overview.document(),
         "counts": {
-            "waiting_for_you": len(addressed) + len(needs) + len(asked) + len(in_effect),
+            # The length of the list `waits` is the head of: every kind it lists, the
+            # failures included (UC-13.7 §2).
+            "waiting_for_you": len(found),
             "running_now": running_now,
             "waiting_on_a_person": counted.get(str(RunState.WAITING_HUMAN), 0),
             "failed_last_24h": len(failures),
-            "open_incidents": sum(1 for i in incidents if i.state is IncidentState.OPEN),
+            "open_incidents": sum(1 for i in incidents if is_open(i)),
             "open_alerts": None if alerted is None else len(in_effect),
         },
         "waits": [w.document() for w in waits(found)],

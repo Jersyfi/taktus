@@ -443,6 +443,13 @@ role it would tie the core to a model stack and the removal test would be lost.
   `adapters/driving/rest/wiring.py`. `composition/operation.py` implements it over the
   governance component's incidents, which `composition/expected_runs.py` hands over, and the
   reporting component's alerts, backup and signals. The surface reads; nothing there decides.
+  Every count it answers uses the predicate of the list it heads: `visible_incidents`,
+  `is_open` and `visible_signals` there serve `GET /operation`, `GET /levels/today` and
+  `GET /administration/health` alike (UC-13.7 §2).
+- **The web app's content security policy** is the `api` role's
+  (`adapters/driving/rest/csp.py`, ADR-0341): the build's files are served with the policy in
+  report-only mode, its hashes computed from the build at the start and checked against the
+  build's `csp.json`; `POST {prefix}/csp-report` counts the reports by kind.
 - **The web app's sign-in** is the `api` role's (`adapters/driving/rest/session.py`,
   ADR-0119). `POST /session` exchanges the account key once for a session cookie, and
   `DELETE /session` ends it. The middleware `SessionCookies` hands the cookie to every route as

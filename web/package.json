@@ -6,7 +6,7 @@
   "scripts": {
     "tokens": "node scripts/tokens.js",
     "dev": "node scripts/tokens.js && vite dev",
-    "build": "node scripts/tokens.js && vite build && node scripts/relative.js",
+    "build": "node scripts/tokens.js && vite build && node scripts/relative.js && node scripts/csp.js",
     "check": "node scripts/tokens.js && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "node scripts/tokens.js && svelte-kit sync && vitest run"
   },
