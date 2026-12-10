@@ -43,8 +43,9 @@ people — the time saved and its personnel equivalent — is withheld where no 
 the work by hand is held by two identities or more, and says why (ADR-0015, NTC-0168, UC-13.5).
 A person's own view is the exception, and only they read it (ADR-0245).
 
-Until a tenant stores a configuration, the shipped default holds: five example views — the day,
-the team, management, the executive, the investor — each held by `owner`, and every figure
+Until a tenant stores a configuration, the shipped default holds: six example views — the day,
+the team, management, the executive, the investor, and since ADR-0299 §2 the administration
+(DEC-0266) — each held by `owner`, and every figure
 entitled to `owner`. A person holding `owner` stores a configuration (`PUT
 /views/configuration`); `views.configured` records it with the person in `refs.actor` and the
 configuration's digest.

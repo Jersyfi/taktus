@@ -7,7 +7,7 @@ serves: [P7, P14]
 state: verified
 version: 0.5.0
 tests: [tests/adapters/rest/test_figures.py::test_a_figure_reaches_only_the_roles_entitled_to_it_and_a_view_never_widens_that, tests/adapters/rest/test_figures.py::test_every_figure_a_view_shows_is_in_the_export_with_the_same_definition_and_value, tests/adapters/rest/test_figures.py::test_a_view_that_groups_by_person_or_names_an_unknown_figure_is_refused, tests/adapters/rest/test_figures.py::test_what_taktus_took_off_a_role_one_person_holds_is_withheld_elsewhere, tests/components/reporting/test_views_and_reports.py::test_the_default_gives_the_owner_every_figure_and_nobody_else_any, tests/components/reporting/test_views_and_reports.py::test_a_view_grouped_by_person_is_refused]
-adrs: {ADR-0015: 3a42705e5561, ADR-0029: 37c061ef032a, ADR-0241: 7ef4e139d151}
+adrs: {ADR-0015: 3a42705e5561, ADR-0029: 37c061ef032a, ADR-0241: 037445171d11}
 supersedes: null
 ---
 

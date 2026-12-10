@@ -7,7 +7,7 @@ serves: [P1, P7, P13]
 state: verified
 version: 0.5.0
 tests: [tests/adapters/rest/test_figures.py::test_every_figure_a_view_shows_is_in_the_export_with_the_same_definition_and_value, tests/adapters/rest/test_figures.py::test_a_figure_reaches_only_the_roles_entitled_to_it_and_a_view_never_widens_that, tests/adapters/rest/test_figures.py::test_the_csv_export_carries_the_rows_of_the_json_export, tests/adapters/rest/test_figures.py::test_every_path_the_web_app_calls_is_a_route_of_the_surface, tests/adapters/connectors/test_business_intelligence_connector.py::test_the_rows_of_a_query_are_read_with_their_blanks, tests/adapters/connectors/test_business_intelligence_connector.py::test_it_declares_no_write, tests/composition/test_figures_as_input.py::test_a_figure_read_through_the_connector_is_the_next_step_s_input]
-adrs: {ADR-0029: 37c061ef032a, ADR-0241: 7ef4e139d151}
+adrs: {ADR-0029: 37c061ef032a, ADR-0241: 037445171d11}
 supersedes: null
 ---
 
