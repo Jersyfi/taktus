@@ -48,7 +48,8 @@ class Mapper(Protocol):
 
 @runtime_checkable
 class RemovingMapper(Mapper, Protocol):
-    """A mapper whose rows may be removed: only a credential's (ADR-0340)."""
+    """A mapper whose rows may be removed: a credential's (ADR-0340), and an act waiting for a
+    person that ended (ADR-0342 §2)."""
 
     async def remove(self, connection: AsyncConnection, tenant: Tenant, id: str) -> None: ...
 
@@ -1531,7 +1532,8 @@ class CorrectedCaseMapper:
 
 class PendingActMapper:
     """One row per commissioning or rollback asked for in the owner's conversation and read
-    back, as a document (ADR-0091 §6). A row is never deleted: its state moves on."""
+    back, as a document (ADR-0091 §6). Its state moves on; a key check or a download that ended
+    is removed by the sweep (ADR-0342 §2)."""
 
     async def get(self, connection: AsyncConnection, tenant: Tenant, id: str) -> Document | None:
         row = await _one(connection, s.pending_act, tenant, id)
@@ -1554,6 +1556,11 @@ class PendingActMapper:
     async def list(self, connection: AsyncConnection, tenant: Tenant) -> list[Document]:
         rows = await _all(connection, s.pending_act, tenant, s.pending_act.c.asked_at)
         return [dict(row.act) for row in rows]
+
+    async def remove(self, connection: AsyncConnection, tenant: Tenant, id: str) -> None:
+        """A key check or a download that ended: the sweep does not keep it (ADR-0342 §2)."""
+        table = s.pending_act
+        await connection.execute(delete(table).where(table.c.tenant == tenant, table.c.id == id))
 
 
 class IncidentMapper:

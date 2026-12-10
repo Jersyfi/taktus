@@ -44,6 +44,7 @@ from taktus.components.command.application.service import CommissionPlanHandler
 from taktus.components.command.application.service.conversations import Conversations
 from taktus.components.command.domain.model.conversation import ACTS, ActState, Conversation
 from taktus.components.decision.domain.model import Request
+from taktus.components.ledger.domain.model import exported
 from taktus.components.process.application.service.proposals import Proposals
 from taktus.components.process.application.service.register_version import (
     RegisterProcessVersion,
@@ -319,6 +320,35 @@ async def test_without_the_rule_a_version_1_turn_would_be_read_by_others() -> No
     world = await World().setup(s09=version_1)
     run, _ = await world.turn("hello", answer("Hello."))
     assert run.visibility == "process"
+
+
+async def test_the_ledger_export_shows_that_a_turn_ran_and_nothing_that_was_said() -> None:
+    """ADR-0339, where the promise ends: the owner's ledger export holds every entry of the
+    tenant, a turn's included. Of a turn it shows the run's and the step's identifiers, the
+    process version, the kinds and outcomes of its entries, who acted, the digests of what was
+    read and produced, and what it consumed. It shows no word of the person's message, of the
+    turns before it, or of the answer."""
+    world = await World().setup()
+    said = "Please tell me why invoice INV-ZEBRA-4711 is late"
+    answered = "Invoice INV-ZEBRA-4711 waits for the approver ORCA-QUILL."
+    run, _ = await world.turn(said, answer(answered))
+    async with world.persistence.transaction(TENANT):
+        entries = await world.ledger.entries(TENANT)
+    text = exported(entries).decode("utf-8")
+    assert run.id in text and "s09-conversation-turn@" in text, "that a turn ran is shown"
+    for word in ("ZEBRA", "ORCA", "QUILL", "approver", "invoice", "late"):
+        assert word.lower() not in text.lower(), word
+
+
+def test_no_step_of_a_turn_waits_for_the_role_its_fallback_names() -> None:
+    """S-09's steps name the role `owner` as their fallback. The run engine addresses a block to
+    a fallback's role only for an `ml` step whose model is unsure; a `human` or `wait` step
+    waits for a person itself. S-09 has neither: a turn whose adapter is unavailable escalates,
+    and its escalation reaches no role (ADR-0339 §5). This holds as long as the bundle keeps it."""
+    shipped = yaml.safe_load(S09.read_text(encoding="utf-8"))
+    methods = {step["method"] for step in shipped["steps"]}
+    assert methods.isdisjoint({"ml", "human", "wait"}), methods
+    assert shipped["visibility"] == "starter"
 
 
 def test_every_run_engine_is_told_the_conversation_processes() -> None:

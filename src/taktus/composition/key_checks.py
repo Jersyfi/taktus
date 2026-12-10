@@ -2,7 +2,8 @@
 (ADR-0342 §2, `adapters/driving/rest/checks.py`).
 
 A check and a download are acts waiting for a person (`PendingAct`, kinds `key_check` and
-`download`), each under an identifier of its own; a row is never deleted, its state moves on.
+`download`), each under an identifier of its own; its state moves on, and the scheduler's
+sweep removes one that ended (`sweep`).
 The key is compared by the identity component, as a sign-in compares it, and never kept: the
 check holds only the digest of the act's arguments. Every check that settles an act, every
 wrong key and every check a third wrong key closed is a ledger entry `key.rechecked` naming the
@@ -16,16 +17,19 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+import structlog
+
 from taktus.adapters.driving.rest.checks import AskedCheck, CheckRefused, Download
 from taktus.components.reporting.domain.model import PendingAct
+from taktus.composition.tenancy import this_round
 from taktus.ports.clock import Clock, Identifiers
-from taktus.ports.identity import Resolution
+from taktus.ports.identity import Resolution, ServedTenants
 from taktus.ports.ledger import Fact, Ledger
-from taktus.ports.persistence import Claims, Repository, UnitOfWork
+from taktus.ports.persistence import Claims, Removable, UnitOfWork
 from taktus.shared.v1 import LedgerRefs
 
 RECHECKED = "key.rechecked"
@@ -33,6 +37,10 @@ CHECK_VALID = timedelta(minutes=5)
 DOWNLOAD_VALID = timedelta(minutes=15)
 TRIES = 3
 """Wrong keys a check takes; the last of them closes it."""
+SWEEP_SECONDS = 600
+"""How often the scheduler sweeps ended key checks and downloads."""
+
+log = structlog.get_logger("taktusd")
 
 
 class KeyProof(Protocol):
@@ -49,7 +57,7 @@ def digest_of(arguments: Mapping[str, Any]) -> str:
 class PendingKeyChecks:
     def __init__(
         self,
-        pending: Repository[PendingAct],
+        pending: Removable[PendingAct],
         keys: KeyProof,
         ledger: Ledger,
         work: UnitOfWork,
@@ -142,6 +150,27 @@ class PendingKeyChecks:
         if refused is not None:
             raise refused
 
+    async def sweep(self, tenant: str) -> int:
+        """Remove the tenant's key checks and downloads that were used, closed or dropped, or
+        whose time ran out; how many. A commissioning or rollback read back in a conversation
+        (ADR-0091 §6) is not this sweep's and stays. Each is removed under its own claim, so
+        that a settlement in flight finishes first, and the ledger keeps its entries."""
+        now = self._clock.now()
+        async with self._work.transaction(tenant):
+            found = await self._pending.list(tenant)
+        valid = {"key_check": CHECK_VALID, "download": DOWNLOAD_VALID}
+        ended = [
+            act.id
+            for act in found
+            if act.kind in valid
+            and (act.state != "awaiting" or now - act.asked_at > valid[act.kind])
+        ]
+        for act_id in ended:
+            async with self._work.transaction(tenant):
+                await self._claims.hold(tenant, f"pending_act/{act_id}")
+                await self._pending.remove(tenant, act_id)
+        return len(ended)
+
     async def offer(
         self, who: Resolution, operation: str, target: str, digest: str, made_at: datetime
     ) -> Download:
@@ -196,6 +225,36 @@ class PendingKeyChecks:
                 content_digest=check.digest,
             ),
         )
+
+
+def sweep_tick(
+    checks: PendingKeyChecks,
+    tenants: ServedTenants,
+    clock: Clock,
+    *,
+    interval_seconds: int = SWEEP_SECONDS,
+) -> Callable[[], Awaitable[None]]:
+    """The scheduler's sweep of ended key checks and downloads, every tenant this instance
+    serves, at most once per interval. A failure is logged and tried again; it never takes the
+    scheduler down."""
+    last: list[datetime] = []
+
+    async def tick() -> None:
+        now = clock.now()
+        if last and now - last[0] < timedelta(seconds=interval_seconds):
+            return
+        last[:] = [now]
+        for tenant in await this_round(tenants, "scheduler"):
+            try:
+                await checks.sweep(tenant)
+            except Exception as error:  # sweeping never takes the scheduler down
+                log.error(
+                    "key checks not swept; the next look tries again",
+                    tenant=tenant,
+                    error=type(error).__name__,
+                )
+
+    return tick
 
 
 def _download(act: PendingAct) -> Download:

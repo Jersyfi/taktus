@@ -234,7 +234,7 @@ from taktus.composition.findings import (
 from taktus.composition.gallery import Gallery
 from taktus.composition.guides import InstanceGuides, served_directory
 from taktus.composition.interfaces import broken_interfaces, interfaces_tick
-from taktus.composition.key_checks import PendingKeyChecks
+from taktus.composition.key_checks import PendingKeyChecks, sweep_tick
 from taktus.composition.knowledge import IndexedCitations
 from taktus.composition.ledger_signal import LedgerSignal, ledger_signal_tick
 from taktus.composition.levels import (
@@ -2062,6 +2062,7 @@ def _start_roles(wired: Wired, stop: asyncio.Event) -> list[asyncio.Task[None]]:
         )
         # And it erases every line of a trace whose tenant's retention ended (ADR-0135).
         erase_traces = traces_tick(wired.traces, wired.tenants, wired.clock)
+        sweep_checks = sweep_tick(wired.key_checks, wired.tenants, wired.clock)
         # And it anchors every tenant's run chains in the tenant's chain, and makes the
         # ledger's months ahead (ADR-0164).
         anchor_chains = anchors_tick(
@@ -2121,6 +2122,8 @@ def _start_roles(wired: Wired, stop: asyncio.Event) -> list[asyncio.Task[None]]:
             await erase_traces()
             # And it removes every indexed credential that expired or was replaced (ADR-0340).
             await wired.identities.sweep_credentials()
+            # And every key check and download that ended (ADR-0342 §2).
+            await sweep_checks()
             await anchor_chains()
             await look_at_stages()
             await assess_corrections()
